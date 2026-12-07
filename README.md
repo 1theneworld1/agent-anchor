@@ -58,6 +58,12 @@ anchor codex uninstall           # OpenAI Codex CLI kancasını kaldırır
 
 Kanca, kurulum sırasındaki Python yorumlayıcısının tam yolunu kullanır. Python'u taşırsanız `anchor claude install` komutunu yeniden çalıştırın.
 
+## Bilinen sınırlar
+
+- **OpenCode desteklenmiyor.** Denenen eklenti yüklenmiş görünüyor ama kanca tetiklenmedi. Bu yüzden OpenCode için kurulum komutu yok.
+- **Claude Code ve Codex kancaları sentetik testlerle doğrulandı.** Gerçek bir oturumda canlı test henüz yapılmadı.
+- **Codex** kancası, projenin Codex'te "trusted" olarak işaretlenmesini gerektirir.
+
 ## Geliştirme
 
 ```

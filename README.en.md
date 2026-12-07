@@ -46,6 +46,12 @@ python -m agent_anchor codex install
 
 3.10, 3.11, 3.12 and 3.14 on Windows (51/51 tests passing).
 
+## Known limitations
+
+- **OpenCode is not supported.** The attempted plugin loads but its hook never fires, so there is no install command for OpenCode.
+- **Claude Code and Codex hooks are verified with synthetic tests only.** Live-session testing is still pending.
+- **Codex** runs the hook only when the project is marked as "trusted".
+
 ## License
 
 MIT License.
