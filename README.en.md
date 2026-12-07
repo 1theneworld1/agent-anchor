@@ -42,6 +42,10 @@ python -m agent_anchor codex install
 - Hot snapshot (cache hit on size/mtime): ~0.36s
 - Fast status check: ~0.30s
 
+## Tested Python versions
+
+3.10, 3.11, 3.12 and 3.14 on Windows (51/51 tests passing).
+
 ## License
 
 MIT License.
