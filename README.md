@@ -30,6 +30,7 @@ anchor init                      # .anchor klasörünü oluştur
 anchor snapshot -m "baslangic"   # anlık kopya al
 anchor status                    # snapshot'tan bu yana değişenler
 anchor snapshots                 # snapshot listesi
+anchor prune --keep 50          # eski snapshot'lari sil, kullanilmayan blob'lari temizle
 anchor restore <id>              # geri dön (önce otomatik yedek alır)
 anchor rule add "config.json'a dokunma"
 anchor rule list

@@ -37,6 +37,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("snapshots", help="snapshot listesi")
 
+    p_prune = sub.add_parser("prune", help="eski snapshot'lari sil, kullanilmayan blob'lari temizle")
+    p_prune.add_argument("--keep", type=int, default=50, help="tutulacak en yeni snapshot sayisi (varsayilan 50)")
+
     p_restore = sub.add_parser("restore", help="bir snapshot'a geri don (once otomatik yedek alir)")
     p_restore.add_argument("snapshot_id")
 
@@ -81,6 +84,9 @@ def main(argv: list[str] | None = None) -> int:
                 print("snapshot yok")
             for rec in snaps:
                 print(f"{rec['id']}  {len(rec['files']):>5} dosya  {rec['label']}")
+        elif args.command == "prune":
+            res = core.prune_snapshots(root, args.keep)
+            print(f"tutulan: {res['kept']}, silinen snapshot: {res['removed_snapshots']}, silinen blob: {res['removed_blobs']}")
         elif args.command == "restore":
             res = core.restore_snapshot(root, args.snapshot_id)
             print(f"geri yuklenen: {len(res['restored'])} dosya, degismemis: {res['unchanged']}")

@@ -247,3 +247,20 @@ def brief(root: Path) -> str:
         out.append("")
         out.append(f"Son komut: {last['command']} -> cikis {last['exit_code']}, {last['lines']} satir, log: {last['log']}")
     return "\n".join(out)
+
+
+def prune_snapshots(root: Path, keep: int) -> dict:
+    if keep < 1:
+        raise AnchorError("--keep en az 1 olmali")
+    base = ensure_layout(root)
+    snaps = list_snapshots(root)
+    doomed = snaps[:-keep] if len(snaps) > keep else []
+    for rec in doomed:
+        (base / "snapshots" / f"{rec['id']}.json").unlink()
+    referenced = {sha for rec in list_snapshots(root) for sha in rec["files"].values()}
+    removed_blobs = 0
+    for blob in (base / "blobs").iterdir():
+        if blob.name not in referenced:
+            blob.unlink()
+            removed_blobs += 1
+    return {"removed_snapshots": len(doomed), "removed_blobs": removed_blobs, "kept": len(snaps) - len(doomed)}

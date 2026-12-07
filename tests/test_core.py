@@ -190,5 +190,46 @@ class CliTests(AnchorTestCase):
         self.assertEqual(code, 5)
 
 
+class PruneTests(AnchorTestCase):
+    def test_prune_keeps_newest_and_removes_orphan_blobs(self):
+        self.write("a.txt", "v1")
+        first = core.take_snapshot(self.root, "eski")
+        self.write("a.txt", "v2")
+        second = core.take_snapshot(self.root, "yeni")
+        self.write("a.txt", "v3")
+        third = core.take_snapshot(self.root, "en-yeni")
+        res = core.prune_snapshots(self.root, keep=2)
+        ids = [s["id"] for s in core.list_snapshots(self.root)]
+        self.assertEqual(res["removed_snapshots"], 1)
+        self.assertNotIn(first["id"], ids)
+        self.assertIn(second["id"], ids)
+        self.assertIn(third["id"], ids)
+        blobs = {p.name for p in (self.root / ".anchor" / "blobs").iterdir()}
+        self.assertNotIn(first["files"]["a.txt"], blobs)
+        self.assertIn(second["files"]["a.txt"], blobs)
+        self.assertEqual(res["removed_blobs"], 1)
+
+    def test_prune_keeps_everything_when_under_limit(self):
+        self.write("a.txt", "1")
+        core.take_snapshot(self.root)
+        res = core.prune_snapshots(self.root, keep=50)
+        self.assertEqual(res["removed_snapshots"], 0)
+        self.assertEqual(res["kept"], 1)
+
+    def test_prune_rejects_zero_keep(self):
+        with self.assertRaises(AnchorError):
+            core.prune_snapshots(self.root, keep=0)
+
+    def test_restore_still_works_after_prune(self):
+        self.write("a.txt", "1")
+        keep = core.take_snapshot(self.root)
+        self.write("a.txt", "2")
+        core.take_snapshot(self.root)
+        core.prune_snapshots(self.root, keep=2)
+        self.write("a.txt", "3")
+        core.restore_snapshot(self.root, keep["id"])
+        self.assertEqual(self.read("a.txt"), "1")
+
+
 if __name__ == "__main__":
     unittest.main()
