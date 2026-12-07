@@ -1,0 +1,59 @@
+# agent-anchor
+
+Kodlama ajanları (Claude Code vb.) için deterministik, ücretsiz ve yerel bir yardımcı: **snapshot / geri alma**, **kalıcı kurallar**, **uzun çıktıyı kırpma**. LLM çağrısı yapmaz, bulut servisi gerektirmez, Python standart kütüphanesi dışında bağımlılığı yoktur.
+
+## Neyi çözer, neyi çözmez
+
+- **Çözer:** Ajan bir Bash komutuyla (`rm`, `git reset --hard`, `sed -i`, `>` yönlendirme vb.) dosyaları bozarsa, komuttan hemen önce otomatik snapshot alınır ve `anchor restore` ile geri dönülür. Claude Code'un `/rewind` özelliği resmi dokümanına göre Bash ile yapılan değişiklikleri geri almaz; bu boşluğu hedefler.
+- **Çözer:** Kurallarınız (`anchor rule add`) bir dosyada tutulur; `anchor brief` ile compaction sonrası aynen yeniden yapıştırabilirsiniz.
+- **Çözer:** `anchor run -- <komut>` tam çıktıyı bir log dosyasına yazar, ekrana yalnızca baş, son ve hata satırlarını basar.
+- **Çözmez:** Token maliyetini ölçmez veya garanti etmez. Gösterilen çıktının boyutunu azaltır; modelin gördüğü toplam bağlam için bir garanti değildir.
+- **Çözmez:** Dış etkileri (e-posta, ödeme, uzak API çağrıları, `git push`) geri almaz. Bunları yalnızca snapshot dışında kalan yan etki olarak bilin.
+- **Çözmez:** Edit/Write ile yapılan değişiklikler için Claude Code'un kendi checkpoint'i zaten var; bu araç ayrıca Bash'i kapsar.
+- **Sınır:** Snapshot, proje klasöründeki dosyaları tarar. `node_modules`, `.git`, `dist`, `build`, `.venv` atlanır; 10 MB üstü dosyalar kaydedilmez. Çok büyük projelerde her riskli komutta tarama yavaşlayabilir.
+- **Sınır:** `restore` var olan dosyaları snapshot içeriğine döndürür, snapshot'tan sonra eklenen dosyaları **silmez**; onları raporlar.
+
+## Kurulum
+
+Python 3.12 ile test edildi (Windows). `pyproject.toml` 3.10+ belirtir ama 3.10/3.11 üzerinde test edilmedi.
+
+```
+python -m agent_anchor --help
+```
+
+Kurulu bir komut için: `pip install -e .` (proje klasöründe) sonra `anchor --help`.
+
+## Kullanım
+
+```
+anchor init                      # .anchor klasörünü oluştur
+anchor snapshot -m "baslangic"   # anlık kopya al
+anchor status                    # snapshot'tan bu yana değişenler
+anchor snapshots                 # snapshot listesi
+anchor restore <id>              # geri dön (önce otomatik yedek alır)
+anchor rule add "config.json'a dokunma"
+anchor rule list
+anchor rule rm 1
+anchor brief                     # compaction sonrası yapıştırılacak özet
+anchor run -- npm test           # uzun çıktıyı kırp, tam logu sakla
+anchor claude install            # Claude Code için otomatik snapshot kancası
+anchor claude uninstall          # yalnızca bu aracın kancasını kaldırır
+```
+
+`--root <klasor>` ile proje klasörünü elle seçebilirsiniz; belirtilmezse mevcut klasörden yukarı doğru `.anchor` klasörü aranır.
+
+## Claude Code kancası
+
+`anchor claude install` proje içindeki `.claude/settings.json` dosyasına bir `PreToolUse` kancası ekler (matcher: `Bash|PowerShell`). Kanca yalnızca yıkıcı görünen komutlarda snapshot alır, komutu engellemez. Mevcut ayarlarınız ve diğer kancalarınız korunur; ayar dosyası geçersiz JSON ise hiçbir şeye dokunulmaz. `anchor claude uninstall` yalnızca bu aracın eklediği kancayı siler.
+
+Kanca, kurulum sırasındaki Python yorumlayıcısının tam yolunu kullanır. Python'u taşırsanız `anchor claude install` komutunu yeniden çalıştırın.
+
+## Geliştirme
+
+```
+python -m unittest discover -s tests -t .
+```
+
+## Lisans
+
+MIT.
