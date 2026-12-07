@@ -1,0 +1,78 @@
+# agent-anchor
+
+English: [README.md](README.md)
+
+Kodlama ajanları (Claude Code vb.) için deterministik, ücretsiz ve yerel bir yardımcı: **snapshot / geri alma**, **kalıcı kurallar**, **uzun çıktıyı kırpma**. LLM çağrısı yapmaz, bulut servisi gerektirmez, Python standart kütüphanesi dışında bağımlılığı yoktur.
+
+## Neyi çözer, neyi çözmez
+
+- **Çözer:** Ajan bir Bash komutuyla (`rm`, `git reset --hard`, `sed -i`, `>` yönlendirme vb.) dosyaları bozarsa, komuttan hemen önce otomatik snapshot alınır ve `anchor restore` ile geri dönülür. Claude Code'un `/rewind` özelliği resmi dokümanına göre Bash ile yapılan değişiklikleri geri almaz; bu boşluğu hedefler.
+- **Çözer:** Kurallarınız (`anchor rule add`) bir dosyada tutulur; `anchor brief` ile compaction sonrası aynen yeniden yapıştırabilirsiniz.
+- **Çözer:** `anchor run -- <komut>` tam çıktıyı bir log dosyasına yazar, ekrana yalnızca baş, son ve hata satırlarını basar.
+- **Çözmez:** Token maliyetini ölçmez veya garanti etmez. Gösterilen çıktının boyutunu azaltır; modelin gördüğü toplam bağlam için bir garanti değildir.
+- **Çözmez:** Dış etkileri (e-posta, ödeme, uzak API çağrıları, `git push`) geri almaz. Bunları yalnızca snapshot dışında kalan yan etki olarak bilin.
+- **Çözmez:** Edit/Write ile yapılan değişiklikler için Claude Code'un kendi checkpoint'i zaten var; bu araç ayrıca Bash'i kapsar.
+- **Sınır:** Snapshot, proje klasöründeki dosyaları tarar. `node_modules`, `.git`, `dist`, `build`, `.venv` atlanır; 10 MB üstü dosyalar kaydedilmez.
+- **Performans (ölçüm, 5000 dosya / ~100 MB, bu makine):** Soğuk snapshot ~4,9 sn, değişiklik olmayan sıcak snapshot ~0,36 sn. Hash önbelleği `.anchor/hashes.json` boyut ve değişiklik zamanına (mtime) bakar. Sınır: içerik değişip boyut ve mtime aynı kalırsa (bilerek mtime korunursa) eski hash kullanılır.
+- **Sınır:** `restore` var olan dosyaları snapshot içeriğine döndürür, snapshot'tan sonra eklenen dosyaları **silmez**; onları raporlar.
+
+## Kurulum
+
+Python 3.10, 3.11, 3.12 ve 3.14 ile (Windows) 51/51 test geçti.
+
+```
+python -m agent_anchor --help
+```
+
+Kurulu bir komut için: `pip install -e .` (proje klasöründe) sonra `anchor --help`.
+
+## Kullanım
+
+```
+anchor init                      # .anchor klasörünü oluştur
+anchor snapshot -m "baslangic"   # anlık kopya al
+anchor status                    # snapshot'tan bu yana değişenler
+anchor snapshots                 # snapshot listesi
+anchor prune --keep 50          # eski snapshot'lari sil, kullanilmayan blob'lari temizle
+anchor restore <id> --dry-run    # sadece neyin değişeceğini göster, hiçbir şey yazma
+anchor restore <id> [--clean]    # geri dön (önce otomatik yedek alır; --clean eklenen çöp dosyaları da siler)
+anchor rule add "config.json'a dokunma"
+anchor rule list
+anchor rule rm 1
+anchor brief                     # compaction sonrası yapıştırılacak özet
+anchor run -- npm test           # uzun çıktıyı kırp, tam logu sakla
+anchor wrap [--auto-rollback] [--clean] -- npm test   # komutu korumalı çalıştır, hata olursa geri al
+anchor claude install            # Claude Code için otomatik snapshot kancası
+anchor claude uninstall          # yalnızca bu aracın kancasını kaldırır
+anchor codex install             # OpenAI Codex CLI için otomatik snapshot kancası
+anchor codex uninstall           # OpenAI Codex CLI kancasını kaldırır
+
+> **Uyarı:** `restore --clean`, snapshot'tan sonra oluşturulmuş TÜM yeni dosyaları siler (senin yeni yazdığın dosyalar dahil). Önce `--dry-run` ile kontrol et. Silinenler de güvenlik yedeğinden geri alınabilir, ama yine de dikkatli kullan.
+
+**Codex notu:** Codex, proje içi `.codex/hooks.json` dosyasını yalnızca projeyi "trusted" olarak işaretlediğinde çalıştırır (Codex bunu ilk açılışta sorar). `anchor codex install` sonrası Codex'te projeyi onaylamayı unutma; aksi halde kanca sessizce çalışmaz.
+```
+
+`--root <klasor>` ile proje klasörünü elle seçebilirsiniz; belirtilmezse mevcut klasörden yukarı doğru `.anchor` klasörü aranır.
+
+## Claude Code kancası
+
+`anchor claude install` proje içindeki `.claude/settings.json` dosyasına bir `PreToolUse` kancası ekler (matcher: `Bash|PowerShell`). Kanca yalnızca yıkıcı görünen komutlarda snapshot alır, komutu engellemez. Mevcut ayarlarınız ve diğer kancalarınız korunur; ayar dosyası geçersiz JSON ise hiçbir şeye dokunulmaz. `anchor claude uninstall` yalnızca bu aracın eklediği kancayı siler.
+
+Kanca, kurulum sırasındaki Python yorumlayıcısının tam yolunu kullanır. Python'u taşırsanız `anchor claude install` komutunu yeniden çalıştırın.
+
+## Bilinen sınırlar
+
+- **OpenCode desteklenmiyor.** Denenen eklenti yüklenmiş görünüyor ama kanca tetiklenmedi. Bu yüzden OpenCode için kurulum komutu yok.
+- **Claude Code ve Codex kancaları sentetik testlerle doğrulandı.** Gerçek bir oturumda canlı test henüz yapılmadı.
+- **Codex** kancası, projenin Codex'te "trusted" olarak işaretlenmesini gerektirir.
+
+## Geliştirme
+
+```
+python -m unittest discover -s tests -t .
+```
+
+## Lisans
+
+MIT.
+- **Sınır:** `prune` yalnızca snapshot ve blob'ları siler; proje dosyalarına dokunmaz.
