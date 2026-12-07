@@ -32,14 +32,17 @@ anchor snapshot -m "baslangic"   # anlık kopya al
 anchor status                    # snapshot'tan bu yana değişenler
 anchor snapshots                 # snapshot listesi
 anchor prune --keep 50          # eski snapshot'lari sil, kullanilmayan blob'lari temizle
-anchor restore <id>              # geri dön (önce otomatik yedek alır)
+anchor restore <id> [--clean]    # geri dön (önce otomatik yedek alır; --clean eklenen çöp dosyaları da siler)
 anchor rule add "config.json'a dokunma"
 anchor rule list
 anchor rule rm 1
 anchor brief                     # compaction sonrası yapıştırılacak özet
 anchor run -- npm test           # uzun çıktıyı kırp, tam logu sakla
+anchor wrap [--auto-rollback] [--clean] -- npm test   # komutu korumalı çalıştır, hata olursa geri al
 anchor claude install            # Claude Code için otomatik snapshot kancası
 anchor claude uninstall          # yalnızca bu aracın kancasını kaldırır
+anchor codex install             # OpenAI Codex CLI için otomatik snapshot kancası
+anchor codex uninstall           # OpenAI Codex CLI kancasını kaldırır
 ```
 
 `--root <klasor>` ile proje klasörünü elle seçebilirsiniz; belirtilmezse mevcut klasörden yukarı doğru `.anchor` klasörü aranır.

@@ -66,6 +66,28 @@ class SnapshotTests(AnchorTestCase):
         self.assertIn("later.txt", res["new_since_snapshot"])
         self.assertEqual(self.read("later.txt"), "new")
 
+    def test_restore_with_clean_removes_new_files(self):
+        self.write("a.txt", "1")
+        snap = core.take_snapshot(self.root)
+        self.write("rogue.txt", "bad")
+        self.write("nested/deep/trash.txt", "trash")
+        res = core.restore_snapshot(self.root, snap["id"], clean=True)
+        self.assertIn("rogue.txt", res["cleaned"])
+        self.assertIn("nested/deep/trash.txt", res["cleaned"])
+        self.assertFalse((self.root / "rogue.txt").exists())
+        self.assertFalse((self.root / "nested" / "deep" / "trash.txt").exists())
+        self.assertFalse((self.root / "nested").exists())
+        # Güvenlik yedeğinden silinen dosya bile kurtarılabilir
+        safety_id = res["safety_snapshot"]
+        core.restore_snapshot(self.root, safety_id)
+        self.assertTrue((self.root / "rogue.txt").exists())
+
+    def test_scan_and_status_no_cache(self):
+        self.write("a.txt", "1")
+        snap = core.take_snapshot(self.root, use_cache=False)
+        st = core.status(self.root, use_cache=False)
+        self.assertEqual(st["modified"], [])
+
     def test_ignored_directories_are_skipped(self):
         self.write("node_modules/pkg/index.js", "x")
         self.write(".git/HEAD", "ref")
@@ -211,6 +233,43 @@ class HashCacheTests(AnchorTestCase):
         core.take_snapshot(self.root)
         (self.root / ".anchor" / "hashes.json").write_text("{bozuk", encoding="utf-8")
         self.assertEqual(core.scan(self.root)["a.txt"], core.sha256_file(self.root / "a.txt"))
+
+
+class WrapTests(AnchorTestCase):
+    def test_wrap_successful_command_leaves_changes_and_records_snapshot(self):
+        self.write("a.txt", "v1")
+        res = core.wrap_command(self.root, [sys.executable, "-c", "open('a.txt', 'w').write('v2')"])
+        self.assertEqual(res["exit_code"], 0)
+        self.assertFalse(res["rolled_back"])
+        self.assertEqual(self.read("a.txt"), "v2")
+        self.assertIn("pre-wrap", [s["label"] for s in core.list_snapshots(self.root)][0])
+
+    def test_wrap_failure_with_auto_rollback_restores_state(self):
+        self.write("a.txt", "safe")
+        res = core.wrap_command(
+            self.root,
+            [sys.executable, "-c", "open('a.txt', 'w').write('broken'); open('rogue.tmp', 'w').write('x'); import sys; sys.exit(1)"],
+            auto_rollback=True,
+            clean=True,
+        )
+        self.assertEqual(res["exit_code"], 1)
+        self.assertTrue(res["rolled_back"])
+        self.assertEqual(self.read("a.txt"), "safe")
+        self.assertFalse((self.root / "rogue.tmp").exists())
+
+    def test_wrap_failure_without_auto_rollback_preserves_changes_and_reports_snapshot(self):
+        self.write("a.txt", "safe")
+        res = core.wrap_command(
+            self.root,
+            [sys.executable, "-c", "open('a.txt', 'w').write('broken'); import sys; sys.exit(2)"],
+            auto_rollback=False,
+        )
+        self.assertEqual(res["exit_code"], 2)
+        self.assertFalse(res["rolled_back"])
+        self.assertEqual(self.read("a.txt"), "broken")
+        # Kullanıcı elle snapshot'a dönebilir
+        core.restore_snapshot(self.root, res["snapshot_id"])
+        self.assertEqual(self.read("a.txt"), "safe")
 
 
 class PruneTests(AnchorTestCase):

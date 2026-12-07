@@ -53,8 +53,8 @@ def _load_hash_cache(root: Path) -> dict:
         return {}
 
 
-def scan(root: Path) -> dict[str, str]:
-    cache = _load_hash_cache(root)
+def scan(root: Path, use_cache: bool = True) -> dict[str, str]:
+    cache = _load_hash_cache(root) if use_cache else {}
     fresh: dict[str, list] = {}
     result: dict[str, str] = {}
     for dirpath, dirnames, filenames in os.walk(root):
@@ -68,7 +68,7 @@ def scan(root: Path) -> dict[str, str]:
                 if st.st_size > MAX_FILE_BYTES:
                     continue
                 rel = full.relative_to(root).as_posix()
-                hit = cache.get(rel)
+                hit = cache.get(rel) if use_cache else None
                 if hit and hit[0] == st.st_size and hit[1] == st.st_mtime_ns:
                     sha = hit[2]
                 else:
@@ -86,9 +86,9 @@ def _timestamp() -> str:
     return time.strftime("%Y%m%d-%H%M%S")
 
 
-def take_snapshot(root: Path, label: str = "") -> dict:
+def take_snapshot(root: Path, label: str = "", use_cache: bool = True) -> dict:
     base = ensure_layout(root)
-    files = scan(root)
+    files = scan(root, use_cache=use_cache)
     for rel, sha in files.items():
         blob = base / "blobs" / sha
         if not blob.exists():
@@ -130,7 +130,7 @@ def _safe_target(root: Path, rel: str) -> Path:
     return target
 
 
-def restore_snapshot(root: Path, snap_id: str) -> dict:
+def restore_snapshot(root: Path, snap_id: str, clean: bool = False) -> dict:
     base = ensure_layout(root)
     record = _load_snapshot(root, snap_id)
     missing = [rel for rel, sha in record["files"].items() if not (base / "blobs" / sha).exists()]
@@ -150,19 +150,38 @@ def restore_snapshot(root: Path, snap_id: str) -> dict:
         restored.append(rel)
     current = scan(root)
     new_files = sorted(rel for rel in current if rel not in record["files"])
+    cleaned = []
+    if clean and new_files:
+        for rel in new_files:
+            target = _safe_target(root, rel)
+            if target.is_file():
+                target.unlink()
+                cleaned.append(rel)
+                parent = target.parent
+                while parent != root.resolve() and parent != root:
+                    try:
+                        if not any(parent.iterdir()):
+                            parent.rmdir()
+                            parent = parent.parent
+                        else:
+                            break
+                    except OSError:
+                        break
+        new_files = []
     return {
         "restored": sorted(restored),
         "unchanged": len(unchanged),
         "new_since_snapshot": new_files,
+        "cleaned": sorted(cleaned),
         "safety_snapshot": safety["id"],
     }
 
 
-def status(root: Path) -> dict:
+def status(root: Path, use_cache: bool = True) -> dict:
     snap = latest_snapshot(root)
     if snap is None:
         raise AnchorError("henuz snapshot yok; once 'anchor snapshot' calistirin")
-    current = scan(root)
+    current = scan(root, use_cache=use_cache)
     old = snap["files"]
     return {
         "snapshot": snap["id"],
@@ -286,3 +305,29 @@ def prune_snapshots(root: Path, keep: int) -> dict:
             blob.unlink()
             removed_blobs += 1
     return {"removed_snapshots": len(doomed), "removed_blobs": removed_blobs, "kept": len(snaps) - len(doomed)}
+
+
+def wrap_command(root: Path, argv: list[str], auto_rollback: bool = False, clean: bool = False) -> dict:
+    if not argv:
+        raise AnchorError("calistirilacak komut verilmedi")
+    cmd_str = " ".join(argv)
+    snap = take_snapshot(root, label=f"pre-wrap: {cmd_str[:80]}")
+    exe = shutil.which(argv[0]) or argv[0]
+    try:
+        proc = subprocess.run([exe, *argv[1:]], cwd=root)
+        exit_code = proc.returncode
+    except FileNotFoundError as exc:
+        raise AnchorError(f"komut bulunamadi: {argv[0]}") from exc
+    st = status(root)
+    rolled_back = False
+    if exit_code != 0 and auto_rollback:
+        restore_snapshot(root, snap["id"], clean=clean)
+        rolled_back = True
+        st = status(root)
+    return {
+        "command": cmd_str,
+        "exit_code": exit_code,
+        "snapshot_id": snap["id"],
+        "rolled_back": rolled_back,
+        "status": st,
+    }
