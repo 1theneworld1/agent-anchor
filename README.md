@@ -16,7 +16,7 @@ Kodlama ajanları (Claude Code vb.) için deterministik, ücretsiz ve yerel bir 
 
 ## Kurulum
 
-Python 3.12 ile test edildi (Windows). `pyproject.toml` 3.10+ belirtir ama 3.10/3.11 üzerinde test edilmedi.
+Python 3.12 ve 3.14 ile (Windows) test edildi. `pyproject.toml` 3.10+ belirtir; 3.10 ve 3.11 bu makinede bulunmadığı için test edilmedi.
 
 ```
 python -m agent_anchor --help
