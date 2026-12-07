@@ -32,6 +32,7 @@ anchor snapshot -m "baslangic"   # anlık kopya al
 anchor status                    # snapshot'tan bu yana değişenler
 anchor snapshots                 # snapshot listesi
 anchor prune --keep 50          # eski snapshot'lari sil, kullanilmayan blob'lari temizle
+anchor restore <id> --dry-run    # sadece neyin değişeceğini göster, hiçbir şey yazma
 anchor restore <id> [--clean]    # geri dön (önce otomatik yedek alır; --clean eklenen çöp dosyaları da siler)
 anchor rule add "config.json'a dokunma"
 anchor rule list
@@ -43,6 +44,10 @@ anchor claude install            # Claude Code için otomatik snapshot kancası
 anchor claude uninstall          # yalnızca bu aracın kancasını kaldırır
 anchor codex install             # OpenAI Codex CLI için otomatik snapshot kancası
 anchor codex uninstall           # OpenAI Codex CLI kancasını kaldırır
+
+> **Uyarı:** `restore --clean`, snapshot'tan sonra oluşturulmuş TÜM yeni dosyaları siler (senin yeni yazdığın dosyalar dahil). Önce `--dry-run` ile kontrol et. Silinenler de güvenlik yedeğinden geri alınabilir, ama yine de dikkatli kullan.
+
+**Codex notu:** Codex, proje içi `.codex/hooks.json` dosyasını yalnızca projeyi "trusted" olarak işaretlediğinde çalıştırır (Codex bunu ilk açılışta sorar). `anchor codex install` sonrası Codex'te projeyi onaylamayı unutma; aksi halde kanca sessizce çalışmaz.
 ```
 
 `--root <klasor>` ile proje klasörünü elle seçebilirsiniz; belirtilmezse mevcut klasörden yukarı doğru `.anchor` klasörü aranır.

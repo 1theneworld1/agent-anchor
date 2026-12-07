@@ -272,6 +272,19 @@ class WrapTests(AnchorTestCase):
         self.assertEqual(self.read("a.txt"), "safe")
 
 
+class PreviewRestoreTests(AnchorTestCase):
+    def test_preview_restore_writes_nothing(self):
+        self.write("a.txt", "1")
+        snap = core.take_snapshot(self.root)
+        self.write("a.txt", "2")
+        self.write("new.txt", "x")
+        pv = core.preview_restore(self.root, snap["id"])
+        self.assertIn("a.txt", pv["would_write"])
+        self.assertIn("new.txt", pv["would_delete_with_clean"])
+        self.assertEqual(self.read("a.txt"), "2")
+        self.assertTrue((self.root / "new.txt").exists())
+
+
 class PruneTests(AnchorTestCase):
     def test_prune_keeps_newest_and_removes_orphan_blobs(self):
         self.write("a.txt", "v1")

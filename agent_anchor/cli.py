@@ -45,6 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_restore = sub.add_parser("restore", help="bir snapshot'a geri don (once otomatik yedek alir)")
     p_restore.add_argument("snapshot_id")
     p_restore.add_argument("--clean", action="store_true", help="snapshot'tan sonra eklenen yeni/cop dosyalari temizle")
+    p_restore.add_argument("--dry-run", action="store_true", help="hicbir sey yazmadan neyin degisecegini goster")
 
     p_stat = sub.add_parser("status", help="son snapshot'tan bu yana degisenler")
     p_stat.add_argument("--no-cache", action="store_true", help="onbellegi atla, her dosyanin sha256 ozetini sifirdan hesapla")
@@ -102,6 +103,16 @@ def main(argv: list[str] | None = None) -> int:
             res = core.prune_snapshots(root, args.keep)
             print(f"tutulan: {res['kept']}, silinen snapshot: {res['removed_snapshots']}, silinen blob: {res['removed_blobs']}")
         elif args.command == "restore":
+            if args.dry_run:
+                pv = core.preview_restore(root, args.snapshot_id)
+                print(f"geri yazilacak dosya: {len(pv['would_write'])}")
+                for rel in pv["would_write"]:
+                    print(f"  [yazilacak] {rel}")
+                print(f"--clean ile silinecek yeni dosya: {len(pv['would_delete_with_clean'])}")
+                for rel in pv["would_delete_with_clean"]:
+                    print(f"  [silinecek] {rel}")
+                print("(dry-run: hicbir dosya degistirilmedi)")
+                return 0
             res = core.restore_snapshot(root, args.snapshot_id, clean=args.clean)
             print(f"geri yuklenen: {len(res['restored'])} dosya, degismemis: {res['unchanged']}")
             print(f"geri alma oncesi yedek: {res['safety_snapshot']}")

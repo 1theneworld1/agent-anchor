@@ -177,6 +177,17 @@ def restore_snapshot(root: Path, snap_id: str, clean: bool = False) -> dict:
     }
 
 
+def preview_restore(root: Path, snap_id: str) -> dict:
+    record = _load_snapshot(root, snap_id)
+    current = scan(root, use_cache=False)
+    would_write = []
+    for rel, sha in record["files"].items():
+        if current.get(rel) != sha:
+            would_write.append(rel)
+    would_delete = sorted(rel for rel in current if rel not in record["files"])
+    return {"would_write": sorted(would_write), "would_delete_with_clean": would_delete}
+
+
 def status(root: Path, use_cache: bool = True) -> dict:
     snap = latest_snapshot(root)
     if snap is None:
