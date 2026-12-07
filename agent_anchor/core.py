@@ -45,18 +45,40 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _load_hash_cache(root: Path) -> dict:
+    path = anchor_dir(root) / "hashes.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 def scan(root: Path) -> dict[str, str]:
+    cache = _load_hash_cache(root)
+    fresh: dict[str, list] = {}
     result: dict[str, str] = {}
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [name for name in dirnames if name not in IGNORED_DIRS]
         for name in filenames:
             full = Path(dirpath) / name
             try:
-                if full.is_symlink() or full.stat().st_size > MAX_FILE_BYTES:
+                if full.is_symlink():
                     continue
-                result[full.relative_to(root).as_posix()] = sha256_file(full)
+                st = full.stat()
+                if st.st_size > MAX_FILE_BYTES:
+                    continue
+                rel = full.relative_to(root).as_posix()
+                hit = cache.get(rel)
+                if hit and hit[0] == st.st_size and hit[1] == st.st_mtime_ns:
+                    sha = hit[2]
+                else:
+                    sha = sha256_file(full)
+                result[rel] = sha
+                fresh[rel] = [st.st_size, st.st_mtime_ns, sha]
             except OSError:
                 continue
+    if anchor_dir(root).is_dir():
+        (anchor_dir(root) / "hashes.json").write_text(json.dumps(fresh), encoding="utf-8")
     return result
 
 

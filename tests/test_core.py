@@ -190,6 +190,29 @@ class CliTests(AnchorTestCase):
         self.assertEqual(code, 5)
 
 
+class HashCacheTests(AnchorTestCase):
+    def test_content_change_with_same_size_is_detected_when_mtime_differs(self):
+        import os
+        self.write("a.txt", "AAAA")
+        core.take_snapshot(self.root)
+        self.write("a.txt", "BBBB")
+        os.utime(self.root / "a.txt", ns=(1_000_000_000, 2_000_000_000))
+        self.assertEqual(core.scan(self.root)["a.txt"], core.sha256_file(self.root / "a.txt"))
+
+    def test_cache_is_written_and_scan_works_without_it(self):
+        self.write("a.txt", "x")
+        core.take_snapshot(self.root)
+        self.assertTrue((self.root / ".anchor" / "hashes.json").exists())
+        (self.root / ".anchor" / "hashes.json").unlink()
+        self.assertEqual(core.scan(self.root)["a.txt"], core.sha256_file(self.root / "a.txt"))
+
+    def test_corrupt_cache_is_ignored(self):
+        self.write("a.txt", "x")
+        core.take_snapshot(self.root)
+        (self.root / ".anchor" / "hashes.json").write_text("{bozuk", encoding="utf-8")
+        self.assertEqual(core.scan(self.root)["a.txt"], core.sha256_file(self.root / "a.txt"))
+
+
 class PruneTests(AnchorTestCase):
     def test_prune_keeps_newest_and_removes_orphan_blobs(self):
         self.write("a.txt", "v1")

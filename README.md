@@ -10,7 +10,8 @@ Kodlama ajanları (Claude Code vb.) için deterministik, ücretsiz ve yerel bir 
 - **Çözmez:** Token maliyetini ölçmez veya garanti etmez. Gösterilen çıktının boyutunu azaltır; modelin gördüğü toplam bağlam için bir garanti değildir.
 - **Çözmez:** Dış etkileri (e-posta, ödeme, uzak API çağrıları, `git push`) geri almaz. Bunları yalnızca snapshot dışında kalan yan etki olarak bilin.
 - **Çözmez:** Edit/Write ile yapılan değişiklikler için Claude Code'un kendi checkpoint'i zaten var; bu araç ayrıca Bash'i kapsar.
-- **Sınır:** Snapshot, proje klasöründeki dosyaları tarar. `node_modules`, `.git`, `dist`, `build`, `.venv` atlanır; 10 MB üstü dosyalar kaydedilmez. Çok büyük projelerde her riskli komutta tarama yavaşlayabilir.
+- **Sınır:** Snapshot, proje klasöründeki dosyaları tarar. `node_modules`, `.git`, `dist`, `build`, `.venv` atlanır; 10 MB üstü dosyalar kaydedilmez.
+- **Performans (ölçüm, 5000 dosya / ~100 MB, bu makine):** Soğuk snapshot ~4,9 sn, değişiklik olmayan sıcak snapshot ~0,36 sn. Hash önbelleği `.anchor/hashes.json` boyut ve değişiklik zamanına (mtime) bakar. Sınır: içerik değişip boyut ve mtime aynı kalırsa (bilerek mtime korunursa) eski hash kullanılır.
 - **Sınır:** `restore` var olan dosyaları snapshot içeriğine döndürür, snapshot'tan sonra eklenen dosyaları **silmez**; onları raporlar.
 
 ## Kurulum
@@ -58,3 +59,4 @@ python -m unittest discover -s tests -t .
 ## Lisans
 
 MIT.
+- **Sınır:** `prune` yalnızca snapshot ve blob'ları siler; proje dosyalarına dokunmaz.
