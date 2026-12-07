@@ -34,7 +34,7 @@ def pre_bash(raw: str) -> int:
     try:
         payload = json.loads(raw)
     except (ValueError, TypeError):
-        print("anchor: hook girdisi okunamadi, atlandi", file=sys.stderr)
+        print("anchor: could not read hook input, skipped", file=sys.stderr)
         return 0
     if payload.get("tool_name") not in SHELL_TOOLS:
         return 0
@@ -44,9 +44,9 @@ def pre_bash(raw: str) -> int:
     root = Path(payload.get("cwd") or Path.cwd()).resolve()
     try:
         record = core.take_snapshot(root, label=f"auto pre-shell: {command.strip()[:80]}")
-        print(f"anchor: snapshot {record['id']} alindi ({len(record['files'])} dosya)", file=sys.stderr)
+        print(f"anchor: snapshot {record['id']} taken ({len(record['files'])} files)", file=sys.stderr)
     except (OSError, AnchorError) as exc:
-        print(f"anchor: snapshot alinamadi, komut yine de calisir: {exc}", file=sys.stderr)
+        print(f"anchor: snapshot failed, command will still run: {exc}", file=sys.stderr)
     return 0
 
 
@@ -60,9 +60,9 @@ def _read_settings(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except ValueError as exc:
-        raise AnchorError(f"{path} gecerli JSON degil, dokunulmadi: {exc}") from exc
+        raise AnchorError(f"{path} is not valid JSON, left untouched: {exc}") from exc
     if not isinstance(data, dict):
-        raise AnchorError(f"{path} bir JSON nesnesi degil, dokunulmadi")
+        raise AnchorError(f"{path} is not a JSON object, left untouched")
     return data
 
 
@@ -132,7 +132,7 @@ def uninstall(root: Path) -> bool:
 def main(argv: list[str]) -> int:
     if argv == ["pre-bash"]:
         return pre_bash(sys.stdin.read())
-    print("kullanim: pre-bash (stdin: Claude Code hook JSON)", file=sys.stderr)
+    print("usage: pre-bash (stdin: Claude Code hook JSON)", file=sys.stderr)
     return 2
 
 

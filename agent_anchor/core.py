@@ -119,14 +119,14 @@ def latest_snapshot(root: Path) -> dict | None:
 def _load_snapshot(root: Path, snap_id: str) -> dict:
     path = anchor_dir(root) / "snapshots" / f"{snap_id}.json"
     if not path.is_file():
-        raise AnchorError(f"snapshot bulunamadi: {snap_id}")
+        raise AnchorError(f"snapshot not found: {snap_id}")
     return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _safe_target(root: Path, rel: str) -> Path:
     target = (root / rel).resolve()
     if root.resolve() not in target.parents:
-        raise AnchorError(f"snapshot icindeki yol proje disina cikiyor: {rel}")
+        raise AnchorError(f"path in snapshot is outside the project: {rel}")
     return target
 
 
@@ -135,7 +135,7 @@ def restore_snapshot(root: Path, snap_id: str, clean: bool = False) -> dict:
     record = _load_snapshot(root, snap_id)
     missing = [rel for rel, sha in record["files"].items() if not (base / "blobs" / sha).exists()]
     if missing:
-        raise AnchorError(f"blob eksik, geri yukleme iptal edildi: {', '.join(missing[:5])}")
+        raise AnchorError(f"missing blobs, restore cancelled: {', '.join(missing[:5])}")
     for rel in record["files"]:
         _safe_target(root, rel)
     safety = take_snapshot(root, label=f"before-restore {snap_id}")
@@ -191,7 +191,7 @@ def preview_restore(root: Path, snap_id: str) -> dict:
 def status(root: Path, use_cache: bool = True) -> dict:
     snap = latest_snapshot(root)
     if snap is None:
-        raise AnchorError("henuz snapshot yok; once 'anchor snapshot' calistirin")
+        raise AnchorError("no snapshot yet; run 'anchor snapshot' first")
     current = scan(root, use_cache=use_cache)
     old = snap["files"]
     return {
@@ -217,7 +217,7 @@ def save_state(root: Path, state: dict) -> None:
 def add_rule(root: Path, text: str) -> int:
     text = text.strip()
     if not text:
-        raise AnchorError("kural bos olamaz")
+        raise AnchorError("rule cannot be empty")
     state = load_state(root)
     state["rules"].append(text)
     save_state(root, state)
@@ -227,7 +227,7 @@ def add_rule(root: Path, text: str) -> int:
 def remove_rule(root: Path, number: int) -> str:
     state = load_state(root)
     if not 1 <= number <= len(state["rules"]):
-        raise AnchorError(f"gecersiz kural numarasi: {number}")
+        raise AnchorError(f"invalid rule number: {number}")
     removed = state["rules"].pop(number - 1)
     save_state(root, state)
     return removed
@@ -235,7 +235,7 @@ def remove_rule(root: Path, number: int) -> str:
 
 def run_command(root: Path, argv: list[str], head: int = 15, tail: int = 30) -> dict:
     if not argv:
-        raise AnchorError("calistirilacak komut verilmedi")
+        raise AnchorError("no command given")
     base = ensure_layout(root)
     exe = shutil.which(argv[0]) or argv[0]
     try:
@@ -249,7 +249,7 @@ def run_command(root: Path, argv: list[str], head: int = 15, tail: int = 30) -> 
             errors="replace",
         )
     except FileNotFoundError as exc:
-        raise AnchorError(f"komut bulunamadi: {argv[0]}") from exc
+        raise AnchorError(f"command not found: {argv[0]}") from exc
     output = proc.stdout or ""
     log_path = base / "logs" / f"{_timestamp()}-{int(time.time() * 1000) % 1000:03d}.log"
     log_path.write_text(output, encoding="utf-8")
@@ -281,29 +281,29 @@ def run_command(root: Path, argv: list[str], head: int = 15, tail: int = 30) -> 
 
 def brief(root: Path) -> str:
     state = load_state(root)
-    out = ["ANCHOR BRIEF", "", "Kurallar (degistirmeden uygula):"]
-    out += [f"  {i}. {rule}" for i, rule in enumerate(state["rules"], 1)] or ["  (kural yok)"]
+    out = ["ANCHOR BRIEF", "", "Rules (apply without changing):"]
+    out += [f"  {i}. {rule}" for i, rule in enumerate(state["rules"], 1)] or ["  (no rules)"]
     snap = latest_snapshot(root)
     out.append("")
     if snap is None:
-        out.append("Son snapshot: yok")
+        out.append("Last snapshot: none")
     else:
         st = status(root)
-        out.append(f"Son snapshot: {snap['id']} ({snap['label'] or 'etiketsiz'}), {len(snap['files'])} dosya")
-        out.append(f"Snapshot'tan bu yana: {len(st['modified'])} degisti, {len(st['added'])} eklendi, {len(st['deleted'])} silindi")
-        for label, items in (("degisti", st["modified"]), ("eklendi", st["added"]), ("silindi", st["deleted"])):
+        out.append(f"Last snapshot: {snap['id']} ({snap['label'] or 'no label'}), {len(snap['files'])} files")
+        out.append(f"Since snapshot: {len(st['modified'])} modified, {len(st['added'])} added, {len(st['deleted'])} deleted")
+        for label, items in (("modified", st["modified"]), ("added", st["added"]), ("deleted", st["deleted"])):
             for rel in items[:30]:
                 out.append(f"  [{label}] {rel}")
     last = state.get("last_run")
     if last:
         out.append("")
-        out.append(f"Son komut: {last['command']} -> cikis {last['exit_code']}, {last['lines']} satir, log: {last['log']}")
+        out.append(f"Last command: {last['command']} -> exit {last['exit_code']}, {last['lines']} lines, log: {last['log']}")
     return "\n".join(out)
 
 
 def prune_snapshots(root: Path, keep: int) -> dict:
     if keep < 1:
-        raise AnchorError("--keep en az 1 olmali")
+        raise AnchorError("--keep must be at least 1")
     base = ensure_layout(root)
     snaps = list_snapshots(root)
     doomed = snaps[:-keep] if len(snaps) > keep else []
@@ -320,7 +320,7 @@ def prune_snapshots(root: Path, keep: int) -> dict:
 
 def wrap_command(root: Path, argv: list[str], auto_rollback: bool = False, clean: bool = False) -> dict:
     if not argv:
-        raise AnchorError("calistirilacak komut verilmedi")
+        raise AnchorError("no command given")
     cmd_str = " ".join(argv)
     snap = take_snapshot(root, label=f"pre-wrap: {cmd_str[:80]}")
     exe = shutil.which(argv[0]) or argv[0]
@@ -328,7 +328,7 @@ def wrap_command(root: Path, argv: list[str], auto_rollback: bool = False, clean
         proc = subprocess.run([exe, *argv[1:]], cwd=root)
         exit_code = proc.returncode
     except FileNotFoundError as exc:
-        raise AnchorError(f"komut bulunamadi: {argv[0]}") from exc
+        raise AnchorError(f"command not found: {argv[0]}") from exc
     st = status(root)
     rolled_back = False
     if exit_code != 0 and auto_rollback:

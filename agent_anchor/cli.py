@@ -12,45 +12,45 @@ from .core import AnchorError
 
 def _print_run(summary: dict) -> None:
     print(f"$ {summary['command']}")
-    print(f"cikis kodu: {summary['exit_code']} | toplam satir: {summary['lines']} | tam log: {summary['log']}")
+    print(f"exit code: {summary['exit_code']} | total lines: {summary['lines']} | full log: {summary['log']}")
     for line in summary["head"]:
         print(line)
     if summary["hidden"]:
-        print(f"... ({summary['hidden']} satir gizlendi, tam log yukaridaki dosyada)")
+        print(f"... ({summary['hidden']} lines hidden, full log is in the file above)")
         for line in summary["tail"]:
             print(line)
         if summary["error_lines"]:
-            print("Hata benzeri satirlar:")
+            print("Error-like lines:")
             for line in summary["error_lines"]:
                 print(f"  {line}")
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="anchor", description="Snapshot, kural ozeti ve log kirpma araclari (deterministik).")
-    parser.add_argument("--root", type=Path, default=None, help="proje klasoru (varsayilan: mevcut klasor veya ust .anchor)")
+    parser = argparse.ArgumentParser(prog="anchor", description="Deterministic snapshots, rules brief and log trimming for coding agents.")
+    parser.add_argument("--root", type=Path, default=None, help="project folder (default: current folder or the nearest parent with .anchor)")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("init", help=".anchor klasorunu olustur")
+    sub.add_parser("init", help="create the .anchor folder")
 
-    p_snap = sub.add_parser("snapshot", help="calisma klasorunun anlik kopyasini al")
-    p_snap.add_argument("-m", "--label", default="", help="snapshot etiketi")
-    p_snap.add_argument("--no-cache", action="store_true", help="onbellegi atla, her dosyanin sha256 ozetini sifirdan hesapla")
+    p_snap = sub.add_parser("snapshot", help="take a snapshot of the working folder")
+    p_snap.add_argument("-m", "--label", default="", help="snapshot label")
+    p_snap.add_argument("--no-cache", action="store_true", help="skip the hash cache and recompute every file's sha256")
 
-    sub.add_parser("snapshots", help="snapshot listesi")
+    sub.add_parser("snapshots", help="list snapshots")
 
-    p_prune = sub.add_parser("prune", help="eski snapshot'lari sil, kullanilmayan blob'lari temizle")
-    p_prune.add_argument("--keep", type=int, default=50, help="tutulacak en yeni snapshot sayisi (varsayilan 50)")
+    p_prune = sub.add_parser("prune", help="delete old snapshots and remove unused blobs")
+    p_prune.add_argument("--keep", type=int, default=50, help="number of newest snapshots to keep (default 50)")
 
-    p_restore = sub.add_parser("restore", help="bir snapshot'a geri don (once otomatik yedek alir)")
+    p_restore = sub.add_parser("restore", help="restore a snapshot (takes a safety snapshot first)")
     p_restore.add_argument("snapshot_id")
-    p_restore.add_argument("--clean", action="store_true", help="snapshot'tan sonra eklenen yeni/cop dosyalari temizle")
-    p_restore.add_argument("--dry-run", action="store_true", help="hicbir sey yazmadan neyin degisecegini goster")
+    p_restore.add_argument("--clean", action="store_true", help="also delete files added after the snapshot")
+    p_restore.add_argument("--dry-run", action="store_true", help="show what would change without writing anything")
 
-    p_stat = sub.add_parser("status", help="son snapshot'tan bu yana degisenler")
-    p_stat.add_argument("--no-cache", action="store_true", help="onbellegi atla, her dosyanin sha256 ozetini sifirdan hesapla")
+    p_stat = sub.add_parser("status", help="changes since the last snapshot")
+    p_stat.add_argument("--no-cache", action="store_true", help="skip the hash cache and recompute every file's sha256")
 
-    p_rule = sub.add_parser("rule", help="kalici kurallar (compaction sonrasi da kaybolmaz)")
+    p_rule = sub.add_parser("rule", help="persistent rules (survive context compaction)")
     rule_sub = p_rule.add_subparsers(dest="rule_command", required=True)
     p_add = rule_sub.add_parser("add")
     p_add.add_argument("text")
@@ -58,25 +58,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_rm = rule_sub.add_parser("rm")
     p_rm.add_argument("number", type=int)
 
-    sub.add_parser("brief", help="compaction sonrasi yapistirilacak kisa ozet")
+    sub.add_parser("brief", help="short summary to paste after context compaction")
 
-    p_run = sub.add_parser("run", help="komutu calistir, tam logu sakla, kirpilmis ozet goster")
-    p_run.add_argument("argv", nargs=argparse.REMAINDER, help="-- den sonra komut")
+    p_run = sub.add_parser("run", help="run a command, keep the full log, show a trimmed summary")
+    p_run.add_argument("argv", nargs=argparse.REMAINDER, help="command after --")
 
-    p_wrap = sub.add_parser("wrap", help="herhangi bir ajani/komutu guvenli snapshot ile sar (hata durumunda aninda geri alma)")
-    p_wrap.add_argument("--auto-rollback", action="store_true", help="komut hata verirse (exit != 0) otomatik geri yukle")
-    p_wrap.add_argument("--clean", action="store_true", help="otomatik geri yuklemede yeni eklenen cop dosyalari da temizle")
-    p_wrap.add_argument("argv", nargs=argparse.REMAINDER, help="-- den sonra calistirilacak komut")
+    p_wrap = sub.add_parser("wrap", help="wrap any agent or command with a safety snapshot (instant rollback on failure)")
+    p_wrap.add_argument("--auto-rollback", action="store_true", help="restore automatically if the command fails (exit != 0)")
+    p_wrap.add_argument("--clean", action="store_true", help="during auto-rollback, also delete files added after the snapshot")
+    p_wrap.add_argument("argv", nargs=argparse.REMAINDER, help="command to run after --")
 
-    p_claude = sub.add_parser("claude", help="Claude Code entegrasyonu (.claude/settings.json)")
+    p_claude = sub.add_parser("claude", help="Claude Code integration (.claude/settings.json)")
     claude_sub = p_claude.add_subparsers(dest="claude_command", required=True)
-    claude_sub.add_parser("install", help="Bash/PowerShell komutlarindan once otomatik snapshot kancasini ekle")
-    claude_sub.add_parser("uninstall", help="sadece agent-anchor'in eklediği kancayi kaldir")
+    claude_sub.add_parser("install", help="add a hook that snapshots before Bash/PowerShell commands")
+    claude_sub.add_parser("uninstall", help="remove only the hook added by agent-anchor")
 
-    p_codex = sub.add_parser("codex", help="OpenAI Codex CLI entegrasyonu (.codex/hooks.json)")
+    p_codex = sub.add_parser("codex", help="OpenAI Codex CLI integration (.codex/hooks.json)")
     codex_sub = p_codex.add_subparsers(dest="codex_command", required=True)
-    codex_sub.add_parser("install", help="Bash/PowerShell komutlarindan once otomatik snapshot kancasini ekle")
-    codex_sub.add_parser("uninstall", help="sadece agent-anchor'in eklediği kancayi kaldir")
+    codex_sub.add_parser("install", help="add a hook that snapshots before Bash/PowerShell commands")
+    codex_sub.add_parser("uninstall", help="remove only the hook added by agent-anchor")
     return parser
 
 
@@ -89,60 +89,60 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "init":
             core.ensure_layout(root)
-            print(f"hazir: {core.anchor_dir(root)}")
+            print(f"ready: {core.anchor_dir(root)}")
         elif args.command == "snapshot":
             rec = core.take_snapshot(root, args.label, use_cache=not args.no_cache)
-            print(f"snapshot {rec['id']}: {len(rec['files'])} dosya")
+            print(f"snapshot {rec['id']}: {len(rec['files'])} files")
         elif args.command == "snapshots":
             snaps = core.list_snapshots(root)
             if not snaps:
-                print("snapshot yok")
+                print("no snapshots")
             for rec in snaps:
-                print(f"{rec['id']}  {len(rec['files']):>5} dosya  {rec['label']}")
+                print(f"{rec['id']}  {len(rec['files']):>5} files  {rec['label']}")
         elif args.command == "prune":
             res = core.prune_snapshots(root, args.keep)
-            print(f"tutulan: {res['kept']}, silinen snapshot: {res['removed_snapshots']}, silinen blob: {res['removed_blobs']}")
+            print(f"kept: {res['kept']}, removed snapshots: {res['removed_snapshots']}, removed blobs: {res['removed_blobs']}")
         elif args.command == "restore":
             if args.dry_run:
                 pv = core.preview_restore(root, args.snapshot_id)
-                print(f"geri yazilacak dosya: {len(pv['would_write'])}")
+                print(f"files to restore: {len(pv['would_write'])}")
                 for rel in pv["would_write"]:
-                    print(f"  [yazilacak] {rel}")
-                print(f"--clean ile silinecek yeni dosya: {len(pv['would_delete_with_clean'])}")
+                    print(f"  [restore] {rel}")
+                print(f"new files --clean would delete: {len(pv['would_delete_with_clean'])}")
                 for rel in pv["would_delete_with_clean"]:
-                    print(f"  [silinecek] {rel}")
-                print("(dry-run: hicbir dosya degistirilmedi)")
+                    print(f"  [delete] {rel}")
+                print("(dry-run: no files were changed)")
                 return 0
             res = core.restore_snapshot(root, args.snapshot_id, clean=args.clean)
-            print(f"geri yuklenen: {len(res['restored'])} dosya, degismemis: {res['unchanged']}")
-            print(f"geri alma oncesi yedek: {res['safety_snapshot']}")
+            print(f"restored: {len(res['restored'])} files, unchanged: {res['unchanged']}")
+            print(f"safety snapshot before restore: {res['safety_snapshot']}")
             if res.get("cleaned"):
-                print(f"temizlenen yeni dosya: {len(res['cleaned'])}")
+                print(f"deleted new files: {len(res['cleaned'])}")
                 for rel in res["cleaned"]:
-                    print(f"  [silindi] {rel}")
+                    print(f"  [deleted] {rel}")
             if res["new_since_snapshot"]:
-                print("snapshot'tan sonra eklenen dosyalar (silinmedi, elle kontrol edin):")
+                print("files added after the snapshot (not deleted, check manually):")
                 for rel in res["new_since_snapshot"]:
                     print(f"  {rel}")
         elif args.command == "status":
             st = core.status(root, use_cache=not args.no_cache)
-            print(f"karsilastirma: {st['snapshot']}")
+            print(f"compared against: {st['snapshot']}")
             for label in ("modified", "added", "deleted"):
                 for rel in st[label]:
                     print(f"  [{label}] {rel}")
             if not any(st[k] for k in ("modified", "added", "deleted")):
-                print("degisiklik yok")
+                print("no changes")
         elif args.command == "rule":
             if args.rule_command == "add":
-                print(f"kural {core.add_rule(root, args.text)} eklendi")
+                print(f"rule {core.add_rule(root, args.text)} added")
             elif args.rule_command == "list":
                 rules = core.load_state(root)["rules"]
                 for i, rule in enumerate(rules, 1):
                     print(f"{i}. {rule}")
                 if not rules:
-                    print("kural yok")
+                    print("no rules")
             elif args.rule_command == "rm":
-                print(f"silindi: {core.remove_rule(root, args.number)}")
+                print(f"removed: {core.remove_rule(root, args.number)}")
         elif args.command == "brief":
             print(core.brief(root))
         elif args.command == "run":
@@ -154,33 +154,33 @@ def main(argv: list[str] | None = None) -> int:
             cmd = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
             res = core.wrap_command(root, cmd, auto_rollback=args.auto_rollback, clean=args.clean)
             if res["rolled_back"]:
-                print(f"[Anchor] Komut basarisiz oldu (cikis {res['exit_code']}). Otomatik geri alindi -> {res['snapshot_id']}")
+                print(f"[Anchor] Command failed (exit {res['exit_code']}). Automatically rolled back -> {res['snapshot_id']}")
             elif res["exit_code"] != 0:
                 st = res["status"]
                 changed = len(st["modified"]) + len(st["added"]) + len(st["deleted"])
-                print(f"[Anchor] Komut hata verdi (cikis {res['exit_code']}). {changed} dosya degisti. Geri almak icin: anchor restore {res['snapshot_id']} --clean")
+                print(f"[Anchor] Command failed (exit {res['exit_code']}). {changed} files changed. To roll back: anchor restore {res['snapshot_id']} --clean")
             else:
                 st = res["status"]
                 changed = len(st["modified"]) + len(st["added"]) + len(st["deleted"])
                 if changed:
-                    print(f"[Anchor] Basarili (cikis 0). {changed} dosya degisti. Guvenlik snapshot'i: {res['snapshot_id']}")
+                    print(f"[Anchor] Success (exit 0). {changed} files changed. Safety snapshot: {res['snapshot_id']}")
             return res["exit_code"]
         elif args.command == "claude":
             if args.claude_command == "install":
                 added = claude.install(root)
-                print("kanca eklendi" if added else "kanca zaten kurulu")
-                print(f"ayar dosyasi: {claude.settings_path(root)}")
+                print("hook added" if added else "hook already installed")
+                print(f"settings file: {claude.settings_path(root)}")
             elif args.claude_command == "uninstall":
                 removed = claude.uninstall(root)
-                print("kanca kaldirildi" if removed else "agent-anchor kancasi bulunamadi")
+                print("hook removed" if removed else "agent-anchor hook not found")
         elif args.command == "codex":
             if args.codex_command == "install":
                 added = codex.install(root)
-                print("kanca eklendi" if added else "kanca zaten kurulu")
-                print(f"ayar dosyasi: {codex.hooks_path(root)}")
+                print("hook added" if added else "hook already installed")
+                print(f"settings file: {codex.hooks_path(root)}")
             elif args.codex_command == "uninstall":
                 removed = codex.uninstall(root)
-                print("kanca kaldirildi" if removed else "agent-anchor kancasi bulunamadi")
+                print("hook removed" if removed else "agent-anchor hook not found")
     except AnchorError as exc:
         print(f"hata: {exc}", file=sys.stderr)
         return 1

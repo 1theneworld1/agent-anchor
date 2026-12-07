@@ -166,7 +166,7 @@ class RulesAndBriefTests(AnchorTestCase):
         self.write("a.txt", "2")
         text = core.brief(self.root)
         self.assertIn("1. ASLA config.json degistirme", text)
-        self.assertIn("[degisti] a.txt", text)
+        self.assertIn("[modified] a.txt", text)
         self.assertIn("baslangic", text)
 
 
