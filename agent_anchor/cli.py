@@ -77,11 +77,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_budget = sub.add_parser("budget", help="quota/context guard for Claude Code (read dedupe, context + limit warnings, statusline)")
     budget_sub = p_budget.add_subparsers(dest="budget_command", required=True)
     p_binst = budget_sub.add_parser("install", help="add read-guard, prompt-guard, session-start hooks and the statusline")
+    p_binst.add_argument("--portable", action="store_true", help="write `anchor hook <name>` commands (no absolute paths): safe to commit, works on any PC and in Claude Code on the web/phone; needs `anchor` on PATH")
+    p_binst.add_argument("--global", dest="global_scope", action="store_true", help="install for ALL projects in ~/.claude/settings.json (implies --portable)")
     p_binst.add_argument("--no-statusline", action="store_true", help="do not touch the statusLine setting")
-    budget_sub.add_parser("uninstall", help="remove only what agent-anchor budget added")
+    p_buninst = budget_sub.add_parser("uninstall", help="remove only what agent-anchor budget added")
+    p_buninst.add_argument("--global", dest="global_scope", action="store_true", help="remove from ~/.claude/settings.json")
     budget_sub.add_parser("status", help="latest quota/context numbers and this project's latest session report")
     p_brep = budget_sub.add_parser("report", help="token report for this project's recent Claude Code sessions")
     p_brep.add_argument("--sessions", type=int, default=5)
+
+    p_hook = sub.add_parser("hook", help="run a budget hook (used by --portable settings; reads Claude Code JSON on stdin)")
+    p_hook.add_argument("name", choices=sorted(budget.COMMANDS))
 
     p_codex = sub.add_parser("codex", help="OpenAI Codex CLI integration (.codex/hooks.json)")
     codex_sub = p_codex.add_subparsers(dest="codex_command", required=True)
@@ -95,6 +101,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(errors="replace")
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "hook":
+        return budget.main([args.name])
     root = args.root.resolve() if args.root else core.find_root(Path.cwd())
     try:
         if args.command == "init":
@@ -185,13 +193,13 @@ def main(argv: list[str] | None = None) -> int:
                 print("hook removed" if removed else "agent-anchor hook not found")
         elif args.command == "budget":
             if args.budget_command == "install":
-                res = budget.install(root, with_statusline=not args.no_statusline)
+                res = budget.install(root, with_statusline=not args.no_statusline, portable=args.portable, global_scope=args.global_scope)
                 print("added: " + ", ".join(res["added"]) if res["added"] else "already installed")
                 if res["statusline_kept_foreign"]:
                     print("note: you already have a statusLine; it was left untouched (quota numbers will not be recorded)")
                 print(f"settings file: {res['path']}")
             elif args.budget_command == "uninstall":
-                print("removed" if budget.uninstall(root) else "agent-anchor budget not found")
+                print("removed" if budget.uninstall(root, global_scope=args.global_scope) else "agent-anchor budget not found")
             elif args.budget_command == "status":
                 print("\n".join(budget.status_lines(root)))
             elif args.budget_command == "report":

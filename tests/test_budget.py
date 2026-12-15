@@ -283,5 +283,35 @@ class HandoffTests(BudgetTestCase):
         self.assertTrue((self.root / ".anchor" / "handoff.md").is_file())
 
 
+class PortableTests(BudgetTestCase):
+    def test_portable_has_no_absolute_paths_and_is_idempotent(self):
+        res = budget.install(self.root, portable=True)
+        self.assertIn("statusLine", res["added"])
+        text = claude.settings_path(self.root).read_text()
+        self.assertNotIn(str(budget.PACKAGE_PARENT), text)
+        self.assertNotIn("/usr", text)
+        self.assertIn("anchor hook read-guard", text)
+        self.assertEqual(budget.install(self.root, portable=True)["added"], [])
+        self.assertEqual(budget.install(self.root)["added"], [])  # absolute mode sees portable hooks as installed
+        self.assertTrue(budget.uninstall(self.root))
+        self.assertNotIn("hooks", json.loads(claude.settings_path(self.root).read_text()))
+
+    def test_global_scope_uses_claude_config_dir(self):
+        cfg = self.root / "cfg"
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(cfg)}):
+            budget.install(self.root, global_scope=True)
+            data = json.loads((cfg / "settings.json").read_text())
+            self.assertEqual(data["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"], "anchor hook prompt-guard")
+            self.assertFalse((self.root / ".anchor").exists())
+            self.assertTrue(budget.uninstall(self.root, global_scope=True))
+
+    def test_cli_hook_subcommand(self):
+        import subprocess, sys
+        env = {**os.environ, "ANCHOR_HOME": str(self.root / "home"), "PYTHONPATH": str(budget.PACKAGE_PARENT)}
+        r = subprocess.run([sys.executable, "-m", "agent_anchor", "hook", "statusline"], input=json.dumps({"context_window": {"used_percentage": 12}}), capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("ctx 12%", r.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

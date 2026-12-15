@@ -95,3 +95,17 @@ anchor budget uninstall
 - **Bash guard:** gurultulu build/test/kurulum komutlari (pytest, npm test/build, cargo, make, pip install ...) ilk seferde `anchor run --` ile calistirilmasi icin Claude'a bildirilir: baglama kisa cikti girer, tam log diskte kalir. Ayni komut tekrarlanirsa izin verilir; `ANCHOR_NO_TRIM=1` kapatir.
 - **Buyuk dosya korumasi:** 150 KB ustu dosyanin tamamini okumak bir kez engellenir, Grep veya offset/limit onerilir.
 - **Handoff (`.anchor/handoff.md`):** `/compact` aninda ve baglam kritik olunca yazilir (son istekler, son cevap, branch ve degisen dosyalar, kurallar). Yeni oturum 12 saat icindeyse tek satirlik isaret alir; "continue from .anchor/handoff.md" demen yeter.
+
+### Telefon + PC (tasinabilir kurulum)
+
+Hook'lar Claude Code'un calistigi her yerde calisir: PC'n (terminal/masaustu) **ve web/telefon uygulamasindaki Claude Code**. Telefondaki duz claude.ai sohbetinde hook yoktur; orada sadece aliskanlik: konu basina yeni sohbet, buyuk dosya/log yapistirma, basit isler icin kucuk model.
+
+```bash
+pip install git+https://github.com/<sen>/agent-anchor      # `anchor` komutunu PATH'e koyar
+anchor budget install --global      # PC'deki tum projeler (~/.claude/settings.json)
+anchor budget install --portable    # tek repo: .claude/settings.json'u commit et, mutlak yol yok
+```
+
+- **PC:** bir kez `--global`.
+- **Web/telefon Claude Code:** `--portable` ayarini repoya commit et, ortamin kurulum betigine `pip install git+...` satirini ekle. `anchor` yoksa hook'lar zararsizca basarisiz olur.
+- Kota sayilari (`5h`, `7d`) statusline'dan gelir; o sadece terminal uygulamasinda var. Bulut oturumlarinda read/bash/buyuk dosya korumalari yine calisir.

@@ -76,3 +76,18 @@ anchor budget uninstall
 - **Bash guard** (PreToolUse:Bash): the first time a noisy build/test/install command (pytest, npm test/build, cargo, make, pip install ...) is run, Claude is told to run it via `anchor run --` instead: short output in context, full log on disk. Repeating the command lets it through; `ANCHOR_NO_TRIM=1` turns this off.
 - **Big-file guard**: a full read of a file over 150 KB is blocked once, with a hint to use Grep or offset/limit.
 - **Handoff** (`.anchor/handoff.md`): written on `/compact` and when the context becomes critical: recent requests, last assistant message, branch and changed files, pinned rules. A new session gets a one-line pointer (only within 12 hours), so you can start fresh cheaply and say "continue from .anchor/handoff.md".
+
+### Phone + PC (portable setup)
+
+Hooks run wherever Claude Code runs: your PC (terminal/desktop app) **and Claude Code on the web / in the phone app**. They do **not** run in plain claude.ai chat on the phone (no hooks exist there; use the habits below).
+
+```bash
+pip install git+https://github.com/<you>/agent-anchor      # puts `anchor` on PATH
+anchor budget install --global      # every project on this PC (~/.claude/settings.json)
+anchor budget install --portable    # one repo: commit .claude/settings.json, no absolute paths
+```
+
+- **PC:** `--global` once, done.
+- **Claude Code on the web / phone:** commit the `--portable` settings to the repo and add `pip install git+https://github.com/<you>/agent-anchor` to the environment's setup script. If `anchor` is missing, the hooks fail harmlessly (non-blocking) and nothing breaks.
+- **Claude chat on the phone:** no hooks. Start a new chat per topic, avoid pasting big files/logs, pick a smaller model for simple questions.
+- The quota numbers (`5h`, `7d`) come from the statusline, which only exists in the terminal app; cloud sessions still get the read, bash and big-file guards.

@@ -639,31 +639,56 @@ HOOK_SPECS = (
 )
 
 
+PORTABLE_PREFIX = "anchor hook "
+
+
 def _is_ours(handler: dict) -> bool:
-    return "agent_anchor.budget" in " ".join(str(a) for a in handler.get("args", []))
+    return "agent_anchor.budget" in " ".join(str(a) for a in handler.get("args", [])) or str(handler.get("command", "")).startswith(PORTABLE_PREFIX)
 
 
-def _handler(sub: str) -> dict:
+def _sub_of(handler: dict) -> str:
+    args = handler.get("args") or []
+    if args:
+        return str(args[-1])
+    return str(handler.get("command", "")).rsplit(" ", 1)[-1]
+
+
+def _handler(sub: str, portable: bool) -> dict:
+    if portable:  # relies on the `anchor` command being on PATH (pip install), works on any machine / cloud session
+        return {"type": "command", "command": f"{PORTABLE_PREFIX}{sub}", "timeout": 10}
     return {"type": "command", "command": sys.executable, "args": ["-c", HOOK_CODE, str(PACKAGE_PARENT), sub], "timeout": 10}
 
 
-def _statusline_command() -> dict:
+def _statusline_command(portable: bool) -> dict:
+    if portable:
+        return {"type": "command", "command": f"{PORTABLE_PREFIX}statusline", "refreshInterval": 30}
     quoted = " ".join(json.dumps(a) for a in (sys.executable, "-c", HOOK_CODE, str(PACKAGE_PARENT), "statusline"))
     return {"type": "command", "command": quoted, "refreshInterval": 30}
 
 
-def install(root: Path, with_statusline: bool = True) -> dict:
+def _is_our_statusline(current) -> bool:
+    cmd = str((current or {}).get("command", ""))
+    return "agent_anchor.budget" in cmd or cmd.startswith(PORTABLE_PREFIX)
+
+
+def global_settings_path() -> Path:
+    base = os.environ.get("CLAUDE_CONFIG_DIR")
+    return (Path(base) if base else Path.home() / ".claude") / "settings.json"
+
+
+def install(root: Path, with_statusline: bool = True, portable: bool = False, global_scope: bool = False) -> dict:
     from .claude import _read_settings, _write_settings, settings_path
 
-    path = settings_path(root)
+    portable = portable or global_scope
+    path = global_settings_path() if global_scope else settings_path(root)
     data = _read_settings(path)
     hooks = data.setdefault("hooks", {})
     added = []
     for event, matcher, sub in HOOK_SPECS:
         groups = hooks.setdefault(event, [])
-        if any(_is_ours(h) and h.get("args", [])[-1:] == [sub] for g in groups for h in g.get("hooks", [])):
+        if any(_is_ours(h) and _sub_of(h) == sub for g in groups for h in g.get("hooks", [])):
             continue
-        group: dict = {"hooks": [_handler(sub)]}
+        group: dict = {"hooks": [_handler(sub, portable)]}
         if matcher:
             group["matcher"] = matcher
         groups.append(group)
@@ -671,21 +696,22 @@ def install(root: Path, with_statusline: bool = True) -> dict:
     statusline_set = False
     if with_statusline:
         current = data.get("statusLine")
-        if current is None or "agent_anchor.budget" in str((current or {}).get("command", "")):
-            if current != _statusline_command():
-                data["statusLine"] = _statusline_command()
+        if current is None or _is_our_statusline(current):
+            if current is None:
+                data["statusLine"] = _statusline_command(portable)
                 added.append("statusLine")
             statusline_set = True
     if added:
-        core.ensure_layout(root)
+        if not global_scope:
+            core.ensure_layout(root)
         _write_settings(path, data)
     return {"added": added, "statusline_set": statusline_set, "statusline_kept_foreign": with_statusline and not statusline_set, "path": str(path)}
 
 
-def uninstall(root: Path) -> bool:
+def uninstall(root: Path, global_scope: bool = False) -> bool:
     from .claude import _read_settings, _write_settings, settings_path
 
-    path = settings_path(root)
+    path = global_settings_path() if global_scope else settings_path(root)
     if not path.exists():
         return False
     data = _read_settings(path)
@@ -707,7 +733,7 @@ def uninstall(root: Path) -> bool:
             del hooks[event]
     if not hooks:
         data.pop("hooks", None)
-    if "agent_anchor.budget" in str((data.get("statusLine") or {}).get("command", "")):
+    if _is_our_statusline(data.get("statusLine")):
         data.pop("statusLine")
         changed = True
     if changed:
