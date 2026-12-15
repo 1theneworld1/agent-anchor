@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, core
+from . import budget
 from . import claude
 from . import codex
 from .core import AnchorError
@@ -72,6 +73,15 @@ def build_parser() -> argparse.ArgumentParser:
     claude_sub = p_claude.add_subparsers(dest="claude_command", required=True)
     claude_sub.add_parser("install", help="add a hook that snapshots before Bash/PowerShell commands")
     claude_sub.add_parser("uninstall", help="remove only the hook added by agent-anchor")
+
+    p_budget = sub.add_parser("budget", help="quota/context guard for Claude Code (read dedupe, context + limit warnings, statusline)")
+    budget_sub = p_budget.add_subparsers(dest="budget_command", required=True)
+    p_binst = budget_sub.add_parser("install", help="add read-guard, prompt-guard, session-start hooks and the statusline")
+    p_binst.add_argument("--no-statusline", action="store_true", help="do not touch the statusLine setting")
+    budget_sub.add_parser("uninstall", help="remove only what agent-anchor budget added")
+    budget_sub.add_parser("status", help="latest quota/context numbers and this project's latest session report")
+    p_brep = budget_sub.add_parser("report", help="token report for this project's recent Claude Code sessions")
+    p_brep.add_argument("--sessions", type=int, default=5)
 
     p_codex = sub.add_parser("codex", help="OpenAI Codex CLI integration (.codex/hooks.json)")
     codex_sub = p_codex.add_subparsers(dest="codex_command", required=True)
@@ -173,6 +183,23 @@ def main(argv: list[str] | None = None) -> int:
             elif args.claude_command == "uninstall":
                 removed = claude.uninstall(root)
                 print("hook removed" if removed else "agent-anchor hook not found")
+        elif args.command == "budget":
+            if args.budget_command == "install":
+                res = budget.install(root, with_statusline=not args.no_statusline)
+                print("added: " + ", ".join(res["added"]) if res["added"] else "already installed")
+                if res["statusline_kept_foreign"]:
+                    print("note: you already have a statusLine; it was left untouched (quota numbers will not be recorded)")
+                print(f"settings file: {res['path']}")
+            elif args.budget_command == "uninstall":
+                print("removed" if budget.uninstall(root) else "agent-anchor budget not found")
+            elif args.budget_command == "status":
+                print("\n".join(budget.status_lines(root)))
+            elif args.budget_command == "report":
+                files = budget.project_transcripts(root)[: args.sessions]
+                if not files:
+                    print("no Claude Code transcripts found for this project")
+                for f in files:
+                    print("\n".join(budget.format_report(budget.session_report(f), f.stem[:8])))
         elif args.command == "codex":
             if args.codex_command == "install":
                 added = codex.install(root)

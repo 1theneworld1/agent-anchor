@@ -57,3 +57,19 @@ python -m agent_anchor codex install
 ## License
 
 MIT License.
+
+## Quota & context guard (`anchor budget`)
+
+Makes your Claude plan last longer. It cannot raise or bypass limits; it only stops waste.
+
+```bash
+anchor budget install     # hooks + statusline in .claude/settings.json (use --no-statusline to keep yours)
+anchor budget status      # latest ctx / 5h / weekly numbers + this project's last session
+anchor budget report      # tokens, cache hit rate and repeated file reads per session
+anchor budget uninstall
+```
+
+- **Read guard** (PreToolUse:Read): blocks re-reading an unchanged file that is still in context (per session, per line range). The cache is reset on `/clear` and `/compact`. If the agent repeats the same Read right away, it is let through, so it can never get stuck.
+- **Prompt guard** (UserPromptSubmit): when the context is large (default 120k / 200k tokens, or 60% / 80%) or the 5-hour / weekly limit passes 75% / 90%, Claude is told to be economical and to suggest `/compact` or a new session. Thresholds: `ANCHOR_CTX_WARN_TOKENS`, `ANCHOR_CTX_CRITICAL_TOKENS`, `ANCHOR_CTX_WARN_PCT`, `ANCHOR_CTX_CRITICAL_PCT`, `ANCHOR_QUOTA_WARN_PCT`, `ANCHOR_QUOTA_CRITICAL_PCT`.
+- **Statusline**: `Sonnet | ctx 65%! | 5h 80%! (resets in 1h23m) | 7d 10% | cache 94% | $1.23`. Quota numbers exist only for Pro/Max subscribers and are shared with the prompt guard through `~/.anchor/usage.json`.
+- **Session start**: after `/clear`, `/compact` or a new session, your pinned `anchor rule` list is injected again.

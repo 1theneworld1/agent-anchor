@@ -1,0 +1,561 @@
+"""Quota / context budget guard for Claude Code.
+
+Zero dependencies, no network, no LLM calls. Four small pieces:
+
+* ``read-guard``  (PreToolUse:Read)   - blocks re-reads of unchanged files already in context.
+* ``prompt-guard`` (UserPromptSubmit) - warns the model (and so the user) when the context is
+  large or the 5-hour / weekly quota is nearly spent, and says what to do.
+* ``session-start`` (SessionStart)    - resets the read cache after /clear or /compact and
+  re-injects the pinned rules brief so a fresh session keeps the important constraints.
+* ``statusline``                      - shows ctx / 5h / 7d usage and records it for the hooks.
+
+Everything is advisory except the read guard, which always lets a repeated request through
+on the second attempt, so it can never trap the agent.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+from . import core
+from .core import AnchorError
+
+PACKAGE_PARENT = Path(__file__).resolve().parent.parent
+HOOK_CODE = (
+    "import sys; sys.path.insert(0, sys.argv[1]); "
+    "from agent_anchor.budget import main; raise SystemExit(main(sys.argv[2:]))"
+)
+
+# Thresholds (override with env vars, e.g. ANCHOR_CTX_WARN_TOKENS=100000).
+CTX_WARN_TOKENS = int(os.environ.get("ANCHOR_CTX_WARN_TOKENS", "120000"))
+CTX_CRITICAL_TOKENS = int(os.environ.get("ANCHOR_CTX_CRITICAL_TOKENS", "200000"))
+CTX_WARN_PCT = int(os.environ.get("ANCHOR_CTX_WARN_PCT", "60"))
+CTX_CRITICAL_PCT = int(os.environ.get("ANCHOR_CTX_CRITICAL_PCT", "80"))
+QUOTA_WARN_PCT = int(os.environ.get("ANCHOR_QUOTA_WARN_PCT", "75"))
+QUOTA_CRITICAL_PCT = int(os.environ.get("ANCHOR_QUOTA_CRITICAL_PCT", "90"))
+USAGE_MAX_AGE_SECONDS = 15 * 60
+MAX_TRACKED_SESSIONS = 20
+TAIL_BYTES = 512 * 1024
+
+
+# --------------------------------------------------------------------------- helpers
+
+def usage_file() -> Path:
+    base = os.environ.get("ANCHOR_HOME")
+    return (Path(base) if base else Path.home() / ".anchor") / "usage.json"
+
+
+def _read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def _write_json(path: Path, data) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass  # a guard must never break the session
+
+
+def _load_payload(raw: str) -> dict | None:
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _hook_json(event: str, **fields) -> str:
+    return json.dumps({"hookSpecificOutput": {"hookEventName": event, **fields}}, ensure_ascii=False)
+
+
+def _fmt_tokens(n: int) -> str:
+    return f"{n / 1000:.0f}k" if n >= 10_000 else str(n)
+
+
+# --------------------------------------------------------------------------- transcript parsing
+
+def _tail_lines(path: Path, max_bytes: int = TAIL_BYTES) -> list[str]:
+    with path.open("rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        size = fh.tell()
+        fh.seek(max(0, size - max_bytes))
+        data = fh.read()
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    return lines[1:] if size > max_bytes and lines else lines
+
+
+def context_tokens_from_usage(usage: dict) -> int:
+    return (
+        int(usage.get("input_tokens") or 0)
+        + int(usage.get("cache_creation_input_tokens") or 0)
+        + int(usage.get("cache_read_input_tokens") or 0)
+    )
+
+
+def last_context_tokens(transcript: Path) -> int | None:
+    """Context size of the newest main-thread assistant response (what the next call resends)."""
+    try:
+        lines = _tail_lines(transcript)
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if entry.get("type") != "assistant" or entry.get("isSidechain"):
+            continue
+        usage = (entry.get("message") or {}).get("usage")
+        if isinstance(usage, dict):
+            total = context_tokens_from_usage(usage)
+            if total:
+                return total
+    return None
+
+
+def session_report(transcript: Path) -> dict:
+    """Aggregate a whole transcript: tokens, cache efficiency, repeated Reads."""
+    seen_ids: set[str] = set()
+    totals = {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0, "responses": 0}
+    peak_ctx = 0
+    reads: dict[str, int] = {}
+    with transcript.open(encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if entry.get("type") != "assistant":
+                continue
+            msg = entry.get("message") or {}
+            for block in msg.get("content") or []:
+                if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == "Read":
+                    fp = (block.get("input") or {}).get("file_path")
+                    if fp:
+                        reads[fp] = reads.get(fp, 0) + 1
+            usage = msg.get("usage")
+            msg_id = msg.get("id")
+            if not isinstance(usage, dict) or (msg_id and msg_id in seen_ids):
+                continue
+            if msg_id:
+                seen_ids.add(msg_id)
+            totals["input"] += int(usage.get("input_tokens") or 0)
+            totals["cache_write"] += int(usage.get("cache_creation_input_tokens") or 0)
+            totals["cache_read"] += int(usage.get("cache_read_input_tokens") or 0)
+            totals["output"] += int(usage.get("output_tokens") or 0)
+            totals["responses"] += 1
+            if not entry.get("isSidechain"):
+                peak_ctx = max(peak_ctx, context_tokens_from_usage(usage))
+    repeated = {p: n for p, n in reads.items() if n > 1}
+    return {**totals, "peak_context": peak_ctx, "repeated_reads": repeated, "total_reads": sum(reads.values())}
+
+
+# --------------------------------------------------------------------------- read guard
+
+def _state_dir(root: Path) -> Path:
+    return core.anchor_dir(root) / "budget"
+
+
+def _session_file(root: Path, session_id: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", session_id or "unknown")[:80]
+    return _state_dir(root) / f"reads-{safe}.json"
+
+
+def _prune_sessions(root: Path) -> None:
+    files = sorted(_state_dir(root).glob("reads-*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in files[MAX_TRACKED_SESSIONS:]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+
+DEFAULT_READ_LINES = 2000  # Read returns at most this many lines when no limit is given
+
+
+def _covers(prev: dict, offset: int, limit: int) -> bool:
+    """Does an earlier read (offset/limit) already contain the requested line range?"""
+    return prev["offset"] <= offset and offset + limit <= prev["offset"] + prev["limit"]
+
+
+def read_guard(raw: str) -> int:
+    payload = _load_payload(raw)
+    if not payload or payload.get("tool_name") != "Read":
+        return 0
+    tool_input = payload.get("tool_input") or {}
+    file_path = tool_input.get("file_path")
+    if not file_path:
+        return 0
+    try:
+        stat = os.stat(file_path)
+    except OSError:
+        return 0
+    root = Path(payload.get("cwd") or Path.cwd()).resolve()
+    state_path = _session_file(root, str(payload.get("session_id") or ""))
+    state = _read_json(state_path, {})
+    offset = max(1, int(tool_input.get("offset") or 1))
+    limit = int(tool_input.get("limit") or DEFAULT_READ_LINES)
+    key = str(Path(file_path))
+    entry = state.get(key)
+    fingerprint = {"mtime_ns": stat.st_mtime_ns, "size": stat.st_size}
+
+    if (
+        entry
+        and entry["mtime_ns"] == fingerprint["mtime_ns"]
+        and entry["size"] == fingerprint["size"]
+        and any(_covers(r, offset, limit) for r in entry["ranges"])
+    ):
+        if entry.get("denied_last"):
+            # The agent asked again right after a block: it really needs the content. Let it through.
+            entry["denied_last"] = False
+            _write_json(state_path, state)
+            return 0
+        entry["denied_last"] = True
+        entry["saved_reads"] = entry.get("saved_reads", 0) + 1
+        _write_json(state_path, state)
+        reason = (
+            f"anchor: {Path(file_path).name} is unchanged since you already read it in this session "
+            "and is still in your context. Use the earlier content. "
+            "If you really need it again, repeat the same Read once more."
+        )
+        print(_hook_json("PreToolUse", permissionDecision="deny", permissionDecisionReason=reason))
+        return 0
+
+    if entry and (entry["mtime_ns"] != fingerprint["mtime_ns"] or entry["size"] != fingerprint["size"]):
+        entry = None  # file changed: previous ranges are stale
+    if entry is None:
+        entry = {**fingerprint, "ranges": [], "denied_last": False}
+    entry["ranges"].append({"offset": offset, "limit": limit})
+    entry["ranges"] = entry["ranges"][-8:]
+    entry["denied_last"] = False
+    state[key] = entry
+    _write_json(state_path, state)
+    _prune_sessions(root)
+    return 0
+
+
+def reset_reads(root: Path, session_id: str) -> None:
+    path = _session_file(root, session_id)
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def pre_compact(raw: str) -> int:
+    payload = _load_payload(raw)
+    if payload:
+        root = Path(payload.get("cwd") or Path.cwd()).resolve()
+        reset_reads(root, str(payload.get("session_id") or ""))
+    return 0
+
+
+# --------------------------------------------------------------------------- quota snapshot (written by statusline)
+
+def record_usage(data: dict) -> dict:
+    ctx = data.get("context_window") or {}
+    limits = data.get("rate_limits") or {}
+    snap = {
+        "ts": time.time(),
+        "session_id": data.get("session_id"),
+        "context_pct": ctx.get("used_percentage"),
+        "five_hour_pct": (limits.get("five_hour") or {}).get("used_percentage"),
+        "five_hour_resets_at": (limits.get("five_hour") or {}).get("resets_at"),
+        "seven_day_pct": (limits.get("seven_day") or {}).get("used_percentage"),
+        "seven_day_resets_at": (limits.get("seven_day") or {}).get("resets_at"),
+        "cache_hit_ratio": (data.get("prompt_cache") or {}).get("hit_ratio"),
+        "cost_usd": (data.get("cost") or {}).get("total_cost_usd"),
+    }
+    _write_json(usage_file(), snap)
+    return snap
+
+
+def _fmt_reset(epoch) -> str:
+    if not isinstance(epoch, (int, float)):
+        return ""
+    secs = int(epoch - time.time())
+    if secs <= 0:
+        return " (reset)"
+    h, m = divmod(secs // 60, 60)
+    return f" (resets in {h}h{m:02d}m)" if h else f" (resets in {m}m)"
+
+
+def render_statusline(data: dict) -> str:
+    snap = record_usage(data)
+    model = (data.get("model") or {}).get("display_name") or ""
+    parts = [model] if model else []
+    ctx = snap["context_pct"]
+    if isinstance(ctx, (int, float)):
+        mark = "!!" if ctx >= CTX_CRITICAL_PCT else "!" if ctx >= CTX_WARN_PCT else ""
+        parts.append(f"ctx {ctx:.0f}%{mark}")
+    for label, key, reset in (("5h", "five_hour_pct", "five_hour_resets_at"), ("7d", "seven_day_pct", "seven_day_resets_at")):
+        val = snap[key]
+        if isinstance(val, (int, float)):
+            mark = "!!" if val >= QUOTA_CRITICAL_PCT else "!" if val >= QUOTA_WARN_PCT else ""
+            parts.append(f"{label} {val:.0f}%{mark}{_fmt_reset(snap[reset]) if val >= QUOTA_WARN_PCT else ''}")
+    hit = snap["cache_hit_ratio"]
+    if isinstance(hit, (int, float)):
+        parts.append(f"cache {hit * 100 if hit <= 1 else hit:.0f}%")
+    if isinstance(snap["cost_usd"], (int, float)):
+        parts.append(f"${snap['cost_usd']:.2f}")
+    return " | ".join(parts) or "anchor"
+
+
+def statusline(raw: str) -> int:
+    data = _load_payload(raw) or {}
+    print(render_statusline(data))
+    return 0
+
+
+# --------------------------------------------------------------------------- prompt guard
+
+def advice(context_tokens: int | None, snap: dict | None) -> list[str]:
+    """Pure function: turn measurements into human-readable guidance (empty list = all fine)."""
+    out: list[str] = []
+    ctx_pct = (snap or {}).get("context_pct")
+    critical = (context_tokens or 0) >= CTX_CRITICAL_TOKENS or (isinstance(ctx_pct, (int, float)) and ctx_pct >= CTX_CRITICAL_PCT)
+    warn = (context_tokens or 0) >= CTX_WARN_TOKENS or (isinstance(ctx_pct, (int, float)) and ctx_pct >= CTX_WARN_PCT)
+    size = f" (~{_fmt_tokens(context_tokens)} tokens)" if context_tokens else ""
+    if critical:
+        out.append(
+            f"Context is very large{size}. Every message now re-processes all of it and drains the user's quota fast. "
+            "Finish the current step, then tell the user to run `/compact` or start a NEW session "
+            "(a fresh one keeps pinned rules automatically via the anchor brief). Avoid new large reads."
+        )
+    elif warn:
+        out.append(
+            f"Context is growing{size}. Keep answers short, avoid re-reading files, "
+            "and suggest `/compact` or a new session at the next natural stopping point."
+        )
+    for label, key, reset in (("5-hour", "five_hour_pct", "five_hour_resets_at"), ("weekly", "seven_day_pct", "seven_day_resets_at")):
+        val = (snap or {}).get(key)
+        if not isinstance(val, (int, float)):
+            continue
+        if val >= QUOTA_CRITICAL_PCT:
+            out.append(
+                f"The user's {label} usage limit is {val:.0f}% used{_fmt_reset((snap or {}).get(reset))}. "
+                "Be extremely economical: no subagents, no broad searches, minimal output. "
+                "Warn the user and suggest switching to a lighter model (/model) or pausing until reset."
+            )
+        elif val >= QUOTA_WARN_PCT:
+            out.append(
+                f"The user's {label} usage limit is {val:.0f}% used{_fmt_reset((snap or {}).get(reset))}. "
+                "Prefer targeted reads/greps, fewer subagents, and concise output."
+            )
+    return out
+
+
+def prompt_guard(raw: str) -> int:
+    payload = _load_payload(raw)
+    if not payload:
+        return 0
+    ctx_tokens = None
+    transcript = payload.get("transcript_path")
+    if transcript:
+        ctx_tokens = last_context_tokens(Path(transcript))
+    snap = _read_json(usage_file(), None)
+    if isinstance(snap, dict) and time.time() - float(snap.get("ts") or 0) > USAGE_MAX_AGE_SECONDS:
+        snap = None  # stale numbers are worse than none
+    notes = advice(ctx_tokens, snap)
+    if notes:
+        text = "[anchor budget] " + " ".join(notes)
+        print(_hook_json("UserPromptSubmit", additionalContext=text))
+    return 0
+
+
+# --------------------------------------------------------------------------- session start
+
+def session_start(raw: str) -> int:
+    payload = _load_payload(raw)
+    if not payload:
+        return 0
+    root = Path(payload.get("cwd") or Path.cwd()).resolve()
+    source = payload.get("source")
+    if source in ("clear", "compact"):
+        reset_reads(root, str(payload.get("session_id") or ""))
+    root = core.find_root(root)
+    if not (core.anchor_dir(root) / "state.json").is_file():
+        return 0
+    try:
+        state = core.load_state(root)
+    except (OSError, ValueError):
+        return 0
+    if not state.get("rules"):
+        return 0
+    text = "Pinned project rules (survive compaction/new sessions):\n" + "\n".join(
+        f"{i}. {r}" for i, r in enumerate(state["rules"], 1)
+    )
+    print(_hook_json("SessionStart", additionalContext=text))
+    return 0
+
+
+# --------------------------------------------------------------------------- reporting (CLI)
+
+def claude_projects_dir() -> Path:
+    base = os.environ.get("CLAUDE_CONFIG_DIR")
+    return (Path(base) if base else Path.home() / ".claude") / "projects"
+
+
+def project_transcripts(root: Path) -> list[Path]:
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(root))
+    folder = claude_projects_dir() / slug
+    if not folder.is_dir():
+        return []
+    return sorted(folder.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+
+
+def format_report(report: dict, name: str) -> list[str]:
+    inp = report["input"] + report["cache_write"] + report["cache_read"]
+    hit = report["cache_read"] / inp * 100 if inp else 0.0
+    lines = [
+        f"session {name}",
+        f"  responses: {report['responses']}, peak context: {_fmt_tokens(report['peak_context'])} tokens",
+        f"  input tokens (incl. cache): {_fmt_tokens(inp)}, output: {_fmt_tokens(report['output'])}, cache hit: {hit:.0f}%",
+        f"  file reads: {report['total_reads']}, files read more than once: {len(report['repeated_reads'])}",
+    ]
+    for path, n in sorted(report["repeated_reads"].items(), key=lambda kv: -kv[1])[:5]:
+        lines.append(f"    {n}x {path}")
+    return lines
+
+
+def status_lines(root: Path) -> list[str]:
+    out: list[str] = []
+    snap = _read_json(usage_file(), None)
+    if isinstance(snap, dict):
+        age = int(time.time() - float(snap.get("ts") or 0))
+        out.append(f"last statusline snapshot: {age}s ago")
+        for label, key, reset in (("context", "context_pct", None), ("5-hour limit", "five_hour_pct", "five_hour_resets_at"), ("weekly limit", "seven_day_pct", "seven_day_resets_at")):
+            if isinstance(snap.get(key), (int, float)):
+                out.append(f"  {label}: {snap[key]:.0f}%{_fmt_reset(snap.get(reset)) if reset else ''}")
+        for note in advice(None, snap):
+            out.append(f"  ! {note}")
+    else:
+        out.append("no statusline snapshot yet (run `anchor budget install`, then use Claude Code once)")
+    transcripts = project_transcripts(root)
+    if transcripts:
+        out.append("")
+        out += format_report(session_report(transcripts[0]), transcripts[0].stem[:8])
+    return out
+
+
+# --------------------------------------------------------------------------- install / uninstall
+
+HOOK_SPECS = (
+    ("PreToolUse", "Read", "read-guard"),
+    ("PreCompact", None, "pre-compact"),
+    ("UserPromptSubmit", None, "prompt-guard"),
+    ("SessionStart", None, "session-start"),
+)
+
+
+def _is_ours(handler: dict) -> bool:
+    return "agent_anchor.budget" in " ".join(str(a) for a in handler.get("args", []))
+
+
+def _handler(sub: str) -> dict:
+    return {"type": "command", "command": sys.executable, "args": ["-c", HOOK_CODE, str(PACKAGE_PARENT), sub], "timeout": 10}
+
+
+def _statusline_command() -> dict:
+    quoted = " ".join(json.dumps(a) for a in (sys.executable, "-c", HOOK_CODE, str(PACKAGE_PARENT), "statusline"))
+    return {"type": "command", "command": quoted, "refreshInterval": 30}
+
+
+def install(root: Path, with_statusline: bool = True) -> dict:
+    from .claude import _read_settings, _write_settings, settings_path
+
+    path = settings_path(root)
+    data = _read_settings(path)
+    hooks = data.setdefault("hooks", {})
+    added = []
+    for event, matcher, sub in HOOK_SPECS:
+        groups = hooks.setdefault(event, [])
+        if any(_is_ours(h) for g in groups for h in g.get("hooks", [])):
+            continue
+        group: dict = {"hooks": [_handler(sub)]}
+        if matcher:
+            group["matcher"] = matcher
+        groups.append(group)
+        added.append(event)
+    statusline_set = False
+    if with_statusline:
+        current = data.get("statusLine")
+        if current is None or "agent_anchor.budget" in str((current or {}).get("command", "")):
+            if current != _statusline_command():
+                data["statusLine"] = _statusline_command()
+                added.append("statusLine")
+            statusline_set = True
+    if added:
+        core.ensure_layout(root)
+        _write_settings(path, data)
+    return {"added": added, "statusline_set": statusline_set, "statusline_kept_foreign": with_statusline and not statusline_set, "path": str(path)}
+
+
+def uninstall(root: Path) -> bool:
+    from .claude import _read_settings, _write_settings, settings_path
+
+    path = settings_path(root)
+    if not path.exists():
+        return False
+    data = _read_settings(path)
+    changed = False
+    hooks = data.get("hooks", {})
+    for event in list(hooks):
+        kept_groups = []
+        for group in hooks[event]:
+            inner = group.get("hooks", [])
+            kept = [h for h in inner if not _is_ours(h)]
+            if len(kept) != len(inner):
+                changed = True
+            if kept:
+                group["hooks"] = kept
+                kept_groups.append(group)
+        if kept_groups:
+            hooks[event] = kept_groups
+        else:
+            del hooks[event]
+    if not hooks:
+        data.pop("hooks", None)
+    if "agent_anchor.budget" in str((data.get("statusLine") or {}).get("command", "")):
+        data.pop("statusLine")
+        changed = True
+    if changed:
+        _write_settings(path, data)
+    return changed
+
+
+# --------------------------------------------------------------------------- entry point
+
+COMMANDS = {
+    "read-guard": read_guard,
+    "pre-compact": pre_compact,
+    "prompt-guard": prompt_guard,
+    "session-start": session_start,
+    "statusline": statusline,
+}
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) == 1 and argv[0] in COMMANDS:
+        try:
+            return COMMANDS[argv[0]](sys.stdin.read())
+        except Exception as exc:  # a guard must never break the user's session
+            print(f"anchor budget: {argv[0]} skipped: {exc}", file=sys.stderr)
+            return 0
+    print(f"usage: {' | '.join(COMMANDS)} (stdin: Claude Code hook JSON)", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

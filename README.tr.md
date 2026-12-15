@@ -76,3 +76,19 @@ python -m unittest discover -s tests -t .
 
 MIT.
 - **Sınır:** `prune` yalnızca snapshot ve blob'ları siler; proje dosyalarına dokunmaz.
+
+## Kota ve baglam koruyucu (`anchor budget`)
+
+Claude planinin daha uzun yetmesini saglar. Limiti arttirmaz ve asmaz; sadece israfi keser.
+
+```bash
+anchor budget install     # .claude/settings.json icine hook + statusline ekler (--no-statusline: kendi statusline'in kalsin)
+anchor budget status      # son ctx / 5 saat / haftalik oranlar + bu projenin son oturumu
+anchor budget report      # oturum basina token, cache orani, tekrar okunan dosyalar
+anchor budget uninstall
+```
+
+- **Read guard:** bu oturumda zaten okunmus ve degismemis dosyanin tekrar okunmasini engeller. `/clear` ve `/compact` sonrasi sifirlanir. Ajan ayni okumayi hemen tekrar isterse izin verilir, yani takilmaz.
+- **Prompt guard:** baglam buyuyunce (120k/200k token veya %60/%80) ya da 5 saatlik/haftalik limit %75/%90'i gecince Claude'a tasarruflu olmasini ve `/compact` ya da yeni oturum onermesini soyler.
+- **Statusline:** `ctx`, `5h`, `7d`, cache orani ve maliyeti gosterir. Kota oranlari sadece Pro/Max aboneliginde gelir.
+- **Session start:** yeni oturumda sabitlenmis `anchor rule` kurallari tekrar yuklenir.
