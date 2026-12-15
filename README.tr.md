@@ -92,3 +92,6 @@ anchor budget uninstall
 - **Prompt guard:** baglam buyuyunce (120k/200k token veya %60/%80) ya da 5 saatlik/haftalik limit %75/%90'i gecince Claude'a tasarruflu olmasini ve `/compact` ya da yeni oturum onermesini soyler.
 - **Statusline:** `ctx`, `5h`, `7d`, cache orani ve maliyeti gosterir. Kota oranlari sadece Pro/Max aboneliginde gelir.
 - **Session start:** yeni oturumda sabitlenmis `anchor rule` kurallari tekrar yuklenir.
+- **Bash guard:** gurultulu build/test/kurulum komutlari (pytest, npm test/build, cargo, make, pip install ...) ilk seferde `anchor run --` ile calistirilmasi icin Claude'a bildirilir: baglama kisa cikti girer, tam log diskte kalir. Ayni komut tekrarlanirsa izin verilir; `ANCHOR_NO_TRIM=1` kapatir.
+- **Buyuk dosya korumasi:** 150 KB ustu dosyanin tamamini okumak bir kez engellenir, Grep veya offset/limit onerilir.
+- **Handoff (`.anchor/handoff.md`):** `/compact` aninda ve baglam kritik olunca yazilir (son istekler, son cevap, branch ve degisen dosyalar, kurallar). Yeni oturum 12 saat icindeyse tek satirlik isaret alir; "continue from .anchor/handoff.md" demen yeter.

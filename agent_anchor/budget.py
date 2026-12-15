@@ -18,6 +18,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -207,7 +210,19 @@ def read_guard(raw: str) -> int:
     offset = max(1, int(tool_input.get("offset") or 1))
     limit = int(tool_input.get("limit") or DEFAULT_READ_LINES)
     key = str(Path(file_path))
-    entry = state.get(key)
+    entry = state.get(key) if key != "__big_warned__" else None
+    if stat.st_size > BIG_FILE_BYTES and not tool_input.get("limit") and not tool_input.get("offset"):
+        warned = state.setdefault("__big_warned__", {})
+        if not warned.get(key):
+            warned[key] = True
+            _write_json(state_path, state)
+            reason = (
+                f"anchor: {Path(file_path).name} is large ({stat.st_size // 1024} KB) and a full read would fill your context. "
+                "Use Grep to find the part you need, or Read with offset and limit. "
+                "If you really need the whole file, repeat the same Read once more."
+            )
+            print(_hook_json("PreToolUse", permissionDecision="deny", permissionDecisionReason=reason))
+            return 0
     fingerprint = {"mtime_ns": stat.st_mtime_ns, "size": stat.st_size}
 
     if (
@@ -258,7 +273,156 @@ def pre_compact(raw: str) -> int:
     if payload:
         root = Path(payload.get("cwd") or Path.cwd()).resolve()
         reset_reads(root, str(payload.get("session_id") or ""))
+        transcript = payload.get("transcript_path")
+        try:
+            write_handoff(root, Path(transcript) if transcript else None)
+        except OSError:
+            pass
     return 0
+
+
+# --------------------------------------------------------------------------- noisy command guard
+
+NOISY = re.compile(
+    r"^(?:python3?\s+-m\s+)?(?:pytest|unittest|tox|nox)\b"
+    r"|^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|build|install|ci|i|lint|add)\b"
+    r"|^(?:npx\s+)?(?:jest|vitest|tsc|eslint|webpack|vite\s+build|next\s+build)\b"
+    r"|^(?:pip3?|uv)\s+(?:pip\s+)?install\b"
+    r"|^cargo\s+(?:build|test|check|clippy)\b"
+    r"|^go\s+(?:build|test|vet)\b"
+    r"|^(?:mvn|gradle|\./gradlew|dotnet\s+(?:build|test)|make|cmake)\b"
+    r"|^(?:docker|docker-compose)\s+(?:build|compose\s+(?:build|up))\b"
+    r"|^terraform\s+(?:plan|apply)\b"
+)
+SHELL_META = re.compile(r"[|&;<>`$()\n\\]")
+BIG_FILE_BYTES = 150_000
+
+
+def anchor_cmd() -> str:
+    exe = shutil.which("anchor")
+    if exe:
+        return "anchor"
+    return f'PYTHONPATH="{PACKAGE_PARENT}" "{sys.executable}" -m agent_anchor'
+
+
+def is_noisy(command: str) -> bool:
+    cmd = command.strip()
+    if not cmd or SHELL_META.search(cmd) or "agent_anchor" in cmd or cmd.startswith("anchor "):
+        return False
+    return bool(NOISY.search(cmd))
+
+
+def bash_guard(raw: str) -> int:
+    """Deny a noisy build/test command ONCE, telling the agent to use `anchor run --` (full log on disk, short output in context)."""
+    payload = _load_payload(raw)
+    if not payload or payload.get("tool_name") != "Bash" or os.environ.get("ANCHOR_NO_TRIM"):
+        return 0
+    tool_input = payload.get("tool_input") or {}
+    command = str(tool_input.get("command") or "")
+    if tool_input.get("run_in_background") or not is_noisy(command):
+        return 0
+    root = Path(payload.get("cwd") or Path.cwd()).resolve()
+    path = _state_dir(root) / "bash-denied.json"
+    denied = _read_json(path, {})
+    key = f"{payload.get('session_id')}:{command.strip()}"
+    if denied.get(key):
+        denied.pop(key)  # same command asked again: the agent insists, allow it
+        _write_json(path, denied)
+        return 0
+    if len(denied) > 50:
+        denied.clear()
+    denied[key] = time.time()
+    _write_json(path, denied)
+    reason = (
+        "anchor: this command prints a lot and all of it would stay in your context. "
+        f"Run it as `{anchor_cmd()} run -- {command.strip()}` instead: it shows only the head, tail and error lines "
+        "and keeps the full log in .anchor/logs/ (read the log file only if you need more). "
+        "If you really need the raw output, repeat the original command once more."
+    )
+    print(_hook_json("PreToolUse", permissionDecision="deny", permissionDecisionReason=reason))
+    return 0
+
+
+# --------------------------------------------------------------------------- handoff (cheap new-session continuation)
+
+def _message_text(entry: dict) -> str:
+    content = (entry.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+    return ""
+
+
+def transcript_tail_summary(transcript: Path, users: int = 3) -> dict:
+    prompts: list[str] = []
+    last_assistant = ""
+    try:
+        lines = _tail_lines(transcript, 1024 * 1024)
+    except OSError:
+        return {"prompts": [], "assistant": ""}
+    for line in reversed(lines):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        kind = entry.get("type")
+        if entry.get("isSidechain"):
+            continue
+        text = _message_text(entry).strip()
+        if kind == "assistant" and not last_assistant and text:
+            last_assistant = text
+        elif kind == "user" and text and not text.startswith("<") and len(prompts) < users:
+            prompts.append(text)
+        if last_assistant and len(prompts) >= users:
+            break
+    return {"prompts": list(reversed(prompts)), "assistant": last_assistant}
+
+
+def _git(root: Path, *args: str) -> str:
+    try:
+        out = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=5)
+        return out.stdout.strip() if out.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def write_handoff(root: Path, transcript: Path | None = None) -> Path:
+    """Write .anchor/handoff.md: what was being done, repo state, pinned rules. Cheap to read in a new session."""
+    root = core.find_root(root)
+    parts = ["# Handoff (written by anchor budget)", "", f"Written: {time.strftime('%Y-%m-%d %H:%M')}"]
+    if transcript:
+        tail = transcript_tail_summary(transcript)
+        if tail["prompts"]:
+            parts += ["", "## Recent user requests"] + [f"- {p[:300]}" for p in tail["prompts"]]
+        if tail["assistant"]:
+            parts += ["", "## Last assistant message", tail["assistant"][:800]]
+    branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
+    changes = _git(root, "status", "--short")
+    if branch or changes:
+        parts += ["", "## Repo state", f"branch: {branch or '?'}"]
+        parts += [f"    {line}" for line in changes.splitlines()[:40]]
+    try:
+        state = core.load_state(root)
+        if state.get("rules"):
+            parts += ["", "## Pinned rules"] + [f"{i}. {r}" for i, r in enumerate(state["rules"], 1)]
+    except (OSError, ValueError):
+        pass
+    out = core.anchor_dir(root) / "handoff.md"
+    core.ensure_layout(root)
+    out.write_text("\n".join(parts) + "\n", encoding="utf-8")
+    return out
+
+
+def handoff_pointer(root: Path) -> str | None:
+    path = core.anchor_dir(root) / "handoff.md"
+    try:
+        age = time.time() - path.stat().st_mtime
+    except OSError:
+        return None
+    if age > 12 * 3600:
+        return None
+    return f"A handoff note from {int(age // 60)} min ago exists at .anchor/handoff.md. Read it ONLY if the user is continuing that work."
 
 
 # --------------------------------------------------------------------------- quota snapshot (written by statusline)
@@ -368,6 +532,12 @@ def prompt_guard(raw: str) -> int:
     if isinstance(snap, dict) and time.time() - float(snap.get("ts") or 0) > USAGE_MAX_AGE_SECONDS:
         snap = None  # stale numbers are worse than none
     notes = advice(ctx_tokens, snap)
+    if notes and ctx_tokens and ctx_tokens >= CTX_CRITICAL_TOKENS and transcript:
+        try:
+            path = write_handoff(Path(payload.get("cwd") or Path.cwd()).resolve(), Path(transcript))
+            notes.append(f"A handoff note was saved to {path.name} in .anchor/. Tell the user: open a new session and say 'continue from .anchor/handoff.md'.")
+        except OSError:
+            pass
     if notes:
         text = "[anchor budget] " + " ".join(notes)
         print(_hook_json("UserPromptSubmit", additionalContext=text))
@@ -385,18 +555,27 @@ def session_start(raw: str) -> int:
     if source in ("clear", "compact"):
         reset_reads(root, str(payload.get("session_id") or ""))
     root = core.find_root(root)
-    if not (core.anchor_dir(root) / "state.json").is_file():
-        return 0
+    chunks: list[str] = []
     try:
-        state = core.load_state(root)
+        state = core.load_state(root) if (core.anchor_dir(root) / "state.json").is_file() else {}
     except (OSError, ValueError):
-        return 0
-    if not state.get("rules"):
-        return 0
-    text = "Pinned project rules (survive compaction/new sessions):\n" + "\n".join(
-        f"{i}. {r}" for i, r in enumerate(state["rules"], 1)
-    )
-    print(_hook_json("SessionStart", additionalContext=text))
+        state = {}
+    if state.get("rules"):
+        chunks.append(
+            "Pinned project rules (survive compaction/new sessions):\n"
+            + "\n".join(f"{i}. {r}" for i, r in enumerate(state["rules"], 1))
+        )
+    if not os.environ.get("ANCHOR_NO_TRIM"):
+        chunks.append(
+            f"Token saving: run builds/tests/installs as `{anchor_cmd()} run -- <command>` "
+            "(short output in context, full log on disk). Do not re-read unchanged files; use Grep or offset/limit on large files."
+        )
+    if source == "startup":
+        pointer = handoff_pointer(root)
+        if pointer:
+            chunks.append(pointer)
+    if chunks:
+        print(_hook_json("SessionStart", additionalContext="\n\n".join(chunks)))
     return 0
 
 
@@ -453,6 +632,7 @@ def status_lines(root: Path) -> list[str]:
 
 HOOK_SPECS = (
     ("PreToolUse", "Read", "read-guard"),
+    ("PreToolUse", "Bash", "bash-guard"),
     ("PreCompact", None, "pre-compact"),
     ("UserPromptSubmit", None, "prompt-guard"),
     ("SessionStart", None, "session-start"),
@@ -481,7 +661,7 @@ def install(root: Path, with_statusline: bool = True) -> dict:
     added = []
     for event, matcher, sub in HOOK_SPECS:
         groups = hooks.setdefault(event, [])
-        if any(_is_ours(h) for g in groups for h in g.get("hooks", [])):
+        if any(_is_ours(h) and h.get("args", [])[-1:] == [sub] for g in groups for h in g.get("hooks", [])):
             continue
         group: dict = {"hooks": [_handler(sub)]}
         if matcher:
@@ -539,6 +719,7 @@ def uninstall(root: Path) -> bool:
 
 COMMANDS = {
     "read-guard": read_guard,
+    "bash-guard": bash_guard,
     "pre-compact": pre_compact,
     "prompt-guard": prompt_guard,
     "session-start": session_start,

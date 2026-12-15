@@ -164,7 +164,7 @@ class InstallTests(BudgetTestCase):
         self.assertIn("UserPromptSubmit", res["added"])
         self.assertEqual(budget.install(self.root)["added"], [])
         data = json.loads(claude.settings_path(self.root).read_text())
-        self.assertEqual(len(data["hooks"]["PreToolUse"]), 2)
+        self.assertEqual(len(data["hooks"]["PreToolUse"]), 3)
         self.assertIn("statusLine", data)
         self.assertTrue(budget.uninstall(self.root))
         data = json.loads(claude.settings_path(self.root).read_text())
@@ -191,6 +191,96 @@ class InstallTests(BudgetTestCase):
         second = subprocess.run(cmd, input=raw, capture_output=True, text=True, env=env)
         self.assertEqual((first.returncode, first.stdout), (0, ""))
         self.assertIn("deny", second.stdout)
+
+
+class BashGuardTests(BudgetTestCase):
+    def bash(self, command, session="s1", **extra):
+        raw = json.dumps({"tool_name": "Bash", "tool_input": {"command": command, **extra}, "cwd": str(self.root), "session_id": session})
+        out = StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(budget.bash_guard(raw), 0)
+        return json.loads(out.getvalue()) if out.getvalue() else None
+
+    def test_is_noisy(self):
+        for cmd in ["pytest -q", "npm test", "npm run build", "python -m pytest tests", "cargo test", "pip install requests", "make", "go test ./..."]:
+            self.assertTrue(budget.is_noisy(cmd), cmd)
+        for cmd in ["ls", "git status", "pytest | head", "npm test && echo ok", "echo $(pytest)", "anchor run -- pytest", "cat a.py"]:
+            self.assertFalse(budget.is_noisy(cmd), cmd)
+
+    def test_denied_once_then_allowed_and_mentions_anchor_run(self):
+        first = self.bash("pytest -q")
+        self.assertEqual(first["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("run -- pytest -q", first["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertIsNone(self.bash("pytest -q"))
+        self.assertIsNotNone(self.bash("pytest -q"))  # cycle restarts
+
+    def test_background_quiet_and_opt_out(self):
+        self.assertIsNone(self.bash("npm test", run_in_background=True))
+        with mock.patch.dict(os.environ, {"ANCHOR_NO_TRIM": "1"}):
+            self.assertIsNone(self.bash("npm test"))
+        self.assertIsNone(self.bash("ls -la"))
+
+
+class BigFileTests(BudgetTestCase):
+    def test_big_file_denied_once_without_range(self):
+        big = self.root / "big.txt"
+        big.write_text("line\n" * 40000, encoding="utf-8")
+        self.assertEqual(self.read(path=big)["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIsNone(self.read(path=big))  # insisted
+        small = self.root / "s.txt"
+        small.write_text("x", encoding="utf-8")
+        self.assertIsNone(self.read(path=small))
+
+    def test_big_file_with_range_is_fine(self):
+        big = self.root / "big.txt"
+        big.write_text("line\n" * 40000, encoding="utf-8")
+        self.assertIsNone(self.read(path=big, offset=100, limit=50))
+
+
+class HandoffTests(BudgetTestCase):
+    def make_transcript(self):
+        t = self.root / "h.jsonl"
+        rows = [
+            {"type": "user", "message": {"content": "fix the login bug"}},
+            {"type": "assistant", "message": {"id": "a", "content": [{"type": "text", "text": "Found it in auth.py"}], "usage": {"input_tokens": 1}}},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "content": "x"}]}},
+            {"type": "user", "message": {"content": "now add tests"}},
+            {"type": "assistant", "isSidechain": True, "message": {"content": [{"type": "text", "text": "SIDE"}]}},
+        ]
+        t.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+        return t
+
+    def test_pre_compact_writes_handoff_with_rules(self):
+        from agent_anchor import core
+        core.add_rule(self.root, "NEVER touch prod")
+        budget.pre_compact(json.dumps({"cwd": str(self.root), "session_id": "s", "transcript_path": str(self.make_transcript())}))
+        text = (self.root / ".anchor" / "handoff.md").read_text(encoding="utf-8")
+        self.assertIn("now add tests", text)
+        self.assertIn("Found it in auth.py", text)
+        self.assertNotIn("SIDE", text)
+        self.assertIn("NEVER touch prod", text)
+
+    def test_startup_points_to_fresh_handoff_only(self):
+        out = StringIO()
+        budget.write_handoff(self.root)
+        with redirect_stdout(out):
+            budget.session_start(json.dumps({"cwd": str(self.root), "session_id": "n", "source": "startup"}))
+        self.assertIn(".anchor/handoff.md", out.getvalue())
+        old = time.time() - 13 * 3600
+        os.utime(self.root / ".anchor" / "handoff.md", (old, old))
+        out = StringIO()
+        with redirect_stdout(out):
+            budget.session_start(json.dumps({"cwd": str(self.root), "session_id": "n", "source": "startup"}))
+        self.assertNotIn("handoff.md", out.getvalue())
+
+    def test_critical_context_writes_handoff_and_tells_user(self):
+        t = self.root / "c.jsonl"
+        t.write_text(json.dumps({"type": "assistant", "message": {"id": "m", "usage": {"cache_read_input_tokens": 250000}}}), encoding="utf-8")
+        out = StringIO()
+        with redirect_stdout(out):
+            budget.prompt_guard(json.dumps({"transcript_path": str(t), "cwd": str(self.root)}))
+        self.assertIn("continue from .anchor/handoff.md", out.getvalue())
+        self.assertTrue((self.root / ".anchor" / "handoff.md").is_file())
 
 
 if __name__ == "__main__":
