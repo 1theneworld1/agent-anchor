@@ -11,6 +11,8 @@ import json
 import os
 import random
 import re
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -21,10 +23,21 @@ UA = os.environ.get("YTGROWTH_USER_AGENT", "yt-growth/0.1 (personal channel auto
 OK_LICENSES = re.compile(r"^(cc0|public domain|pd|cc[- ]by(?:[- ]sa)?(?:[- ][\d.]+)?)", re.I)
 
 
-def http_get(url: str, headers: dict | None = None, timeout: int = 30) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+def http_get(url: str, headers: dict | None = None, timeout: int = 30, retries: int = 3) -> bytes:
+    """GET with polite retry: Wikimedia/Pixabay answer 429/503 when asked too fast; honour Retry-After."""
+    for attempt in range(retries):
+        req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 503) or attempt == retries - 1:
+                raise
+            try:
+                wait = float(e.headers.get("Retry-After", ""))
+            except ValueError:
+                wait = 4.0 * (attempt + 1)
+            time.sleep(min(wait, 30.0))
 
 
 def _cache_path(cache: Path, url: str, ext: str) -> Path:
@@ -80,7 +93,8 @@ def pixabay_videos(query: str, key: str, cache: Path, get=http_get, n: int = 4) 
     out = []
     for v in data.get("hits", []):
         sizes = v.get("videos") or {}
-        f = next((sizes[k] for k in ("medium", "large", "small") if sizes.get(k, {}).get("url")), None)
+        f = next((sizes[k] for k in ("medium", "large", "small", "tiny")
+                  if sizes.get(k, {}).get("url") and sizes[k].get("size", 0) <= 25_000_000), None)   # skip 50 MB downloads
         if not f or v.get("duration", 5) < 3:
             continue
         out.append({"path": _download(f["url"], cache, ".mp4", get), "kind": "video", "source": "Pixabay",
