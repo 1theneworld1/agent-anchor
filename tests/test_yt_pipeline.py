@@ -42,7 +42,13 @@ def fake_get(url, headers=None, timeout=30):
     if "list=search" in url:
         return json.dumps({"query": {"search": [{"title": "Acme Corp"}]}}).encode()
     if "prop=extracts" in url:
-        return json.dumps({"query": {"pages": {"1": {"extract": SOURCE}}}}).encode()
+        import urllib.parse
+        title = urllib.parse.parse_qs(urllib.parse.urlparse(url).query).get("titles", [""])[0]
+        if title != "Acme Corp":          # exact-title lookup of an unknown page: missing, so research falls back to search
+            return json.dumps({"query": {"pages": {"-1": {"title": title, "missing": ""}}}}).encode()
+        return json.dumps({"query": {"pages": {"1": {"title": "Acme Corp", "extract": SOURCE}}}}).encode()
+    if "generator=images" in url:
+        return json.dumps({"query": {"pages": {}}}).encode()
     if "commons.wikimedia.org" in url:
         return json.dumps({"query": {"pages": {}}}).encode()
     raise OSError("offline")
@@ -304,7 +310,9 @@ class AutopilotTests(unittest.TestCase):
         self.assertEqual(len(ups), 1)
 
     def test_daily_upload_cap(self):
-        tmp, root = make_root(subjects={"pricing mistakes": ["Acme Corp", "A2", "A3", "A4"], "rebrands": ["Acme Corp", "B2", "B3", "B4"]},
+        # distinct subjects that verifiably resolve to the one fake article (search hit "Acme Corp")
+        tmp, root = make_root(subjects={"pricing mistakes": ["Acme Corp", "Acme Corp Inc", "Acme Corp Ltd", "Acme Corp Co"],
+                                        "rebrands": ["Acme Corp", "Acme Corp Group", "Acme Corp Bank", "Acme Corp Oil"]},
                               max_posts_per_day=3, upload={"max_per_day": 1})
         self.addCleanup(tmp.cleanup)
         ups = []

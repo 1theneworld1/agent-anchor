@@ -1,7 +1,7 @@
 """Free visual assets with a license/attribution ledger.
 
-Order per scene: Pexels video -> Pexels photo -> Wikimedia Commons (CC0/PD/CC-BY/CC-BY-SA)
--> procedural background (always works, zero network). Every external asset records its
+Order per scene: grounding-article photo -> Pexels video -> Pixabay video/photo -> Wikimedia Commons
+(CC0/PD/CC-BY/CC-BY-SA) -> animated background (always works, zero network). Every external asset records its
 license and credit; credits are appended to the video description automatically.
 """
 from __future__ import annotations
@@ -72,6 +72,41 @@ def pexels(query: str, key: str, cache: Path, get=http_get, videos: bool = True)
     return None
 
 
+def pixabay_videos(query: str, key: str, cache: Path, get=http_get, n: int = 4) -> list[dict]:
+    """Pixabay stock clips (Pixabay Content License: free, no attribution required; we credit anyway).
+    Pixabay has no portrait filter, so landscape clips are flagged and the renderer blur-pads them."""
+    q = urllib.parse.quote(query[:100])
+    data = json.loads(get(f"https://pixabay.com/api/videos/?key={key}&q={q}&per_page=20&safesearch=true"))
+    out = []
+    for v in data.get("hits", []):
+        sizes = v.get("videos") or {}
+        f = next((sizes[k] for k in ("medium", "large", "small") if sizes.get(k, {}).get("url")), None)
+        if not f or v.get("duration", 5) < 3:
+            continue
+        out.append({"path": _download(f["url"], cache, ".mp4", get), "kind": "video", "source": "Pixabay",
+                    "credit": f'Video by {v.get("user", "Pixabay contributor")} on Pixabay', "url": v.get("pageURL", ""),
+                    "landscape": f.get("width", 0) >= f.get("height", 1)})
+        if len(out) >= n:
+            break
+    return out
+
+
+def pixabay_photos(query: str, key: str, cache: Path, get=http_get, n: int = 3) -> list[dict]:
+    q = urllib.parse.quote(query[:100])
+    data = json.loads(get(f"https://pixabay.com/api/?key={key}&q={q}&image_type=photo&orientation=vertical"
+                          f"&min_height=1280&per_page=12&safesearch=true"))
+    out = []
+    for h in data.get("hits", []):
+        url = h.get("largeImageURL") or h.get("webformatURL")
+        if url:
+            out.append({"path": _download(url, cache, ".jpg", get), "kind": "image", "source": "Pixabay",
+                        "credit": f'Photo by {h.get("user", "Pixabay contributor")} on Pixabay', "url": h.get("pageURL", ""),
+                        "landscape": False})
+        if len(out) >= n:
+            break
+    return out
+
+
 def wikimedia(query: str, cache: Path, get=http_get) -> dict | None:
     params = urllib.parse.urlencode({
         "action": "query", "generator": "search", "gsrnamespace": 6, "gsrlimit": 12, "format": "json",
@@ -134,13 +169,29 @@ def motion(seed: int) -> dict:
     return {"path": None, "kind": "motion", "seed": seed, "source": "generated", "credit": "", "url": ""}
 
 
-def pick_many(query: str, theme: dict, ch_assets: dict, cache: Path, seed: int, n: int, get=http_get) -> list[dict]:
-    """n visuals for one scene, never repeating, motion first. Footage > real photo > animated graphic."""
+def pick_many(query: str, theme: dict, ch_assets: dict, cache: Path, seed: int, n: int, get=http_get,
+              article: list[dict] | None = None) -> list[dict]:
+    """n visuals for one scene, never repeating.
+    Order: one unused photo from the grounding article (relevant by construction; `article` is consumed in place)
+    -> Pexels footage -> Pixabay footage -> Pixabay photo -> Wikimedia search -> animated graphic."""
     key = os.environ.get(ch_assets.get("pexels_key_env", ""), "")
+    pix = os.environ.get(ch_assets.get("pixabay_key_env", "PIXABAY_API_KEY"), "")
     got: list[dict] = []
-    if key:
+    if article:
+        got.append(article.pop(0))
+    if key and len(got) < n:
         try:
-            got += pexels_videos(query, key, cache, get, n)
+            got += pexels_videos(query, key, cache, get, n - len(got))
+        except Exception:
+            pass
+    if pix and len(got) < n:
+        try:
+            got += pixabay_videos(query, pix, cache, get, n - len(got))
+        except Exception:
+            pass
+    if pix and len(got) < n:
+        try:
+            got += pixabay_photos(query, pix, cache, get, n - len(got))
         except Exception:
             pass
     if len(got) < n and ch_assets.get("use_wikimedia", True):

@@ -45,11 +45,15 @@ def pick_subject(ch, cfg, store, area, deps) -> tuple[str, dict] | None:
             cands = []
     for subj in cands[:6]:
         try:
-            g = research.wikipedia(subj, ch["research_lang"], deps.http_get)
+            g = research.wikipedia(subj, ch["research_lang"], deps.http_get)   # None unless the article IS the subject
         except Exception:
             g = None
-        if g:
+        if not g:
+            continue
+        ok, why = script.subject_fits(ch, area, subj, g, deps.llm_post)
+        if ok:
             return subj, g
+        deps.extra.setdefault("rejected_subjects", []).append(f"{subj}: {why}")
     return None
 
 
@@ -83,14 +87,30 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
     if not picked:
         raise RuntimeError(f'no groundable subject for area "{brief["arms"]["topic"]}"')
     subject, grounding = picked
-    sc = script.generate(ch, brief, subject, grounding, deps.llm_post)
     vdir = ws / "videos" / brief["id"]
+    vdir.mkdir(parents=True, exist_ok=True)
+
+    def save_script(extra: dict):
+        """Full, human-readable record of what the video says: kept even when a later gate rejects the video."""
+        rec = {"brief_id": brief["id"], "subject": subject, "area": brief["arms"]["topic"], "arms": brief["arms"],
+               "source": {"title": grounding["title"], "url": grounding["url"], "verified": grounding.get("verified")},
+               "hook_text": brief.get("hook_text"), **sc, **extra}
+        (vdir / "script.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    sc = script.generate(ch, brief, subject, grounding, deps.llm_post)
+    save_script({"status": "script_generated"})
     cache = ws.parent / "_assets_cache"
+    article: list[dict] = []
+    if ch["assets"].get("use_article_images", True):
+        try:
+            article = research.article_images(grounding["title"], ch["research_lang"], cache, deps.http_get)
+        except Exception:
+            article = []
     scenes, credits = [], []
     for i, s in enumerate(sc["scenes"]):
         text = s["narration"].strip()
         pool = assets.pick_many(s["visual_query"], ch["theme"], ch["assets"], cache,
-                                int(brief["id"][2:]) * 10 + i, len(render.split_beats(text)), deps.http_get)
+                                int(brief["id"][2:]) * 10 + i, len(render.split_beats(text)), deps.http_get, article)
         scenes.append({"text": text, "assets": pool})
         for a in pool:
             if a["credit"] and a["credit"] not in credits:
@@ -102,10 +122,18 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
     problems = gate(res["duration"], sc, grounding)
     if deps.media_checks:
         problems += media_problems(out)
-    title = metadata.choose_title(sc, subject, ch["lang"], grounding["text"])
+    try:
+        title = metadata.choose_title(sc, subject, ch["lang"], grounding["text"], grounding["title"])
+    except ValueError as e:
+        save_script({"status": "rejected", "problems": problems + [str(e)]})
+        raise RuntimeError("quality gate: " + str(e)) from e
     if metadata.score_title(title, subject, ch["lang"], grounding["text"]) < 1:
         problems.append(f'weak title "{title}"')
+    problems += metadata.coherence_problems(title, sc, subject, grounding["title"], sc.get("hook_overlay"))
+    if grounding.get("verified") not in ("exact", "search"):
+        problems.append("subject was not verified against its source article")
     if problems:
+        save_script({"status": "rejected", "title": title, "problems": problems})
         raise RuntimeError("quality gate: " + "; ".join(problems))
     tags = metadata.clean_tags(sc.get("tags", []) + [subject])
     desc = metadata.build_description(sc, ch["lang"], subject, grounding, credits, sc.get("tags", []))
@@ -117,6 +145,8 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
     meta = {"title": title, "description": desc, "tags": tags, "subject": subject, "video": str(out),
             "thumbnail": str(thumb) if thumb else None, "duration": res["duration"], "source_url": grounding["url"],
             "retention": sc.get("_retention"), "scene_ends": res.get("scene_ends")}
+    save_script({"status": "produced", "title": title, "description": desc, "tags": tags, "credits": credits,
+                 "duration": res["duration"], "hook_overlay_on_screen": sc.get("hook_overlay")})
     shutil.rmtree(vdir / "work", ignore_errors=True)
     return meta
 

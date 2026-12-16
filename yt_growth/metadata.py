@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 
 CLICKBAIT = {
     "tr": ["şok", "inanılmaz", "mutlaka izle", "kimse bilmiyor", "gizli gerçek", "bunu görünce", "yok artık"],
@@ -49,10 +50,61 @@ def score_title(title: str, subject: str, lang: str, source_text: str = "") -> f
     return s
 
 
-def choose_title(sc: dict, subject: str, lang: str, source_text: str = "") -> str:
+QUESTION_WORDS = {"neden", "nasil", "nicin", "hangi", "peki", "gercek", "gercekten", "why", "how", "what", "which", "real", "truth"}
+STOP_WORDS = {"icin", "ile", "ama", "fakat", "daha", "kadar", "gibi", "bile", "that", "this", "with", "from", "have", "been", "your"}
+
+
+def _fold(text: str) -> str:
+    """Lower-case and strip diacritics, Turkish aware (İ/I/ı -> i), so 'Başkası' matches 'baskasi'."""
+    t = unicodedata.normalize("NFKD", text.replace("İ", "i").replace("I", "i").replace("ı", "i"))
+    return "".join(c for c in t if not unicodedata.combining(c)).lower()
+
+
+def _words(text: str) -> list[str]:
+    return [w for w in re.findall(r"[^\W\d_]+", _fold(text)) if len(w) >= 4 and w not in QUESTION_WORDS | STOP_WORDS]
+
+
+def _supported(word: str, body: list[str]) -> bool:
+    stem = word[:5]
+    return any(b.startswith(stem) or word.startswith(b[:5]) for b in body)
+
+
+def coherence_problems(title: str, sc: dict, subject: str, grounding_title: str = "", hook: str | None = None) -> list[str]:
+    """Does the title (and on-screen hook) describe what the video actually says? Deterministic, no LLM.
+    1) the title names the subject; 2) most of its content words occur in the narration/subject/source title;
+    3) at least one non-subject title word is paid off in the last three scenes (no promise without delivery)."""
+    scenes = [str(s.get("narration", "")) for s in sc.get("scenes", [])]
+    body = _words(" ".join(scenes) + " " + subject + " " + grounding_title)
+    subj = _words(subject.split(" (")[0])
+    tw = _words(title)
+    p = []
+    if subj and not any(_supported(s, tw) for s in subj):
+        p.append(f'title "{title}" does not name the subject "{subject}"')
+    if tw:
+        sup = [w for w in tw if _supported(w, body)]
+        if len(sup) / len(tw) < 0.5:
+            p.append(f'title "{title}": only {len(sup)}/{len(tw)} of its words appear in the script')
+        tail = _words(" ".join(scenes[-3:]))
+        extra = [w for w in tw if not _supported(w, subj)]
+        if extra and not any(_supported(w, tail) for w in extra):
+            p.append(f'title "{title}" promises something the last scenes never mention')
+    if hook:
+        hw = _words(hook)
+        if hw and not any(_supported(w, body + _words(title)) for w in hw):
+            p.append(f'hook overlay "{hook}" is unrelated to the script')
+    return p
+
+
+def choose_title(sc: dict, subject: str, lang: str, source_text: str = "", grounding_title: str | None = None) -> str:
+    """Best-scoring candidate; when grounding_title is given only candidates consistent with the script qualify."""
     cands = candidates(sc)
     if not cands:
         raise ValueError("script has no title")
+    if grounding_title is not None:
+        ok = [t for t in cands if not coherence_problems(t, sc, subject, grounding_title)]
+        if not ok:
+            raise ValueError("no title is consistent with the script: " + "; ".join(coherence_problems(cands[0], sc, subject, grounding_title)))
+        cands = ok
     return max(cands, key=lambda t: score_title(t, subject, lang, source_text))[:100]
 
 

@@ -2,10 +2,11 @@
 progress bar, ducked music and -14 LUFS audio. Pure ffmpeg + Pillow."""
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from . import captions, tts
 
@@ -68,16 +69,30 @@ def scene_clip(a: dict, idx: int, dur: float, workdir: Path, grade: str, theme: 
     if a["kind"] == "motion":
         return motion_clip(theme, a["seed"], dur, workdir, out.name, grade)
     if a["kind"] == "video":
-        vf = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},{grade},format=yuv420p"
+        if a.get("landscape"):      # whole frame centred over a blurred, darkened copy of itself (no brutal centre crop)
+            vf = (f"split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=30:2,eq=brightness=-0.15[bg];"
+                  f"[b]scale={W}:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,fps={FPS},{grade},format=yuv420p")
+        else:
+            vf = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},{grade},format=yuv420p"
         ffmpeg(["-stream_loop", "-1", "-i", str(a["path"]), "-t", f"{dur:.3f}", "-vf", vf, "-an",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", str(out.name)], workdir)
     else:
         img = Image.open(a["path"]).convert("RGB")
-        s = max(1296 / img.width, 2304 / img.height)
-        img = img.resize((int(img.width * s) + 1, int(img.height * s) + 1), Image.LANCZOS)
-        left, top = (img.width - 1296) // 2, (img.height - 2304) // 2
         prep = workdir / f"prep_{idx:02d}.png"
-        img.crop((left, top, left + 1296, top + 2304)).save(prep)
+        if img.width / img.height > 0.8:     # landscape photo: show it whole over a blurred cover copy
+            s = max(1296 / img.width, 2304 / img.height)
+            bg = img.resize((int(img.width * s) + 1, int(img.height * s) + 1), Image.LANCZOS)
+            left, top = (bg.width - 1296) // 2, (bg.height - 2304) // 2
+            bg = bg.crop((left, top, left + 1296, top + 2304)).filter(ImageFilter.GaussianBlur(36))
+            bg = Image.eval(bg, lambda v: int(v * 0.55))
+            fg = img.resize((1296, max(1, int(img.height * 1296 / img.width))), Image.LANCZOS)
+            bg.paste(fg, (0, (2304 - fg.height) // 2))
+            bg.save(prep)
+        else:
+            s = max(1296 / img.width, 2304 / img.height)
+            img = img.resize((int(img.width * s) + 1, int(img.height * s) + 1), Image.LANCZOS)
+            left, top = (img.width - 1296) // 2, (img.height - 2304) // 2
+            img.crop((left, top, left + 1296, top + 2304)).save(prep)
         z_in = idx % 2 == 0
         zexpr = f"'1+0.14*on/{frames}'" if z_in else f"'1.14-0.14*on/{frames}'"
         pan = ("iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)") if idx % 3 else (f"(iw-iw/zoom)*on/{frames}", "ih/2-(ih/zoom/2)")
@@ -190,7 +205,10 @@ def render(scenes: list[dict], theme: dict, tts_cfg: dict, workdir: Path, out: P
     ffmpeg(["-f", "concat", "-safe", "0", "-i", "voice.txt", "-c", "copy", "voice.wav"], workdir)
     brand_overlay(theme, workdir / "brand.png")
     (workdir / "subs.ass").write_text(captions.build(words, theme, hook=hook), encoding="utf-8")
-    fonts = ":fontsdir=" + fonts_dir(theme).replace("\\", "/").replace(":", "\\:")
+    # Windows: absolute paths (drive colon, non-ASCII user names) break libass/filtergraph escaping;
+    # copy fonts next to subs.ass and use a relative dir (ffmpeg runs with cwd=workdir).
+    shutil.copytree(fonts_dir(theme), workdir / "fonts", dirs_exist_ok=True)
+    fonts = ":fontsdir=fonts"
     acc = theme["accent"].lstrip("#")
     inputs = ["-i", "video_raw.mp4", "-i", "brand.png", "-f", "lavfi", "-i", f"color=c=0x{acc}:s={W}x12:r={FPS}", "-i", "voice.wav", "-i", sfx.name]
     vgraph = (f"[0:v][1:v]overlay=0:0[a];[a][2:v]overlay=x='-w+w*t/{total:.3f}':y=0:shortest=1[b];"

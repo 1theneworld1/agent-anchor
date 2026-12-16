@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from . import llm, retention
+from . import llm, metadata, retention
 
 WORDS_PER_SEC = {"tr": 2.3, "en": 2.6}
 NUM = re.compile(r"\d[\d.,]*")
@@ -49,7 +49,9 @@ SOURCE ({grounding['title']}):
 \"\"\"{grounding['text']}\"\"\"
 
 TITLES: give 5 distinct candidates, 35-60 chars, {lang}. Put the subject's name early (search keyword), create a curiosity gap the video
-really pays off, no ALL CAPS, no "shocking/unbelievable", no number that is not in SOURCE.
+really pays off, no ALL CAPS, no "shocking/unbelievable", no number that is not in SOURCE. Every title must describe exactly what
+your scenes say about {subject}: reuse its key words, and the promise in the title must be answered in the last scenes.
+The hook_overlay must be about the same subject, never a generic question.
 DESCRIPTION: 2 sentences, {lang}; the first sentence must contain the subject's name and say what the viewer learns.
 TAGS: 8-12 search phrases people would type, mix of broad and specific, {lang} and English.
 THUMBNAIL_TEXT: max 4 words, {lang}, the single most intriguing claim.
@@ -61,7 +63,7 @@ Return ONLY JSON: {{"titles": ["..."], "open_loops": [{{"question": "...", "open
 "scenes": [{{"narration": "...", "visual_query": "..."}}], "tags": ["..."], "description": "..."}}"""
 
 
-def validate(s: dict, grounding_text: str, words_target: int) -> list[str]:
+def validate(s: dict, grounding_text: str, words_target: int, subject: str = "", grounding_title: str | None = None) -> list[str]:
     p = []
     scenes = s.get("scenes")
     if not isinstance(scenes, list) or not 4 <= len(scenes) <= 10:
@@ -91,6 +93,14 @@ def validate(s: dict, grounding_text: str, words_target: int) -> list[str]:
         for d in _digits(t):
             if len(d) >= 2 and d not in src_digits:
                 p.append(f"title number {d} not in SOURCE")
+    if subject and titles and grounding_title is not None:
+        # Title/content consistency: at least one candidate must really describe this script (the pipeline picks only those).
+        per_title = [metadata.coherence_problems(t, s, subject, grounding_title) for t in titles]
+        if all(per_title):
+            p.append("no title matches the script content (" + per_title[0][0] + "); write titles from what the scenes actually say")
+        hook = str(s.get("hook_overlay") or "")
+        if hook:
+            p += [x for x in metadata.coherence_problems("", s, subject, grounding_title, hook=hook) if x.startswith("hook")]
     return p
 
 
@@ -104,7 +114,7 @@ def generate(ch: dict, brief: dict, subject: str, grounding: dict, post=llm.http
         except Exception as e:
             problems = [f"invalid JSON ({e})"]
             continue
-        problems = validate(s, grounding["text"], words)
+        problems = validate(s, grounding["text"], words, subject, grounding["title"])
         if not problems:
             floor = retention.MIN_TOTAL - (10 if attempt == tries - 1 else 0)   # last try: accept a slightly weaker script
             problems = retention.problems(s, ch["lang"], floor)
@@ -112,6 +122,20 @@ def generate(ch: dict, brief: dict, subject: str, grounding: dict, post=llm.http
             s["_retention"] = retention.score(s, ch["lang"])
             return s
     raise llm.LLMError("script rejected after retries: " + "; ".join(problems or []))
+
+
+def subject_fits(ch: dict, area: str, subject: str, grounding: dict, post=llm.http_post) -> tuple[bool, str]:
+    """LLM yes/no: is this article a real, clear example of the topic area? Only an explicit "fits": false rejects;
+    an LLM outage never blocks production (the Wikipedia title check already ran)."""
+    prompt = (f'Channel niche: {ch["niche"]}. Topic area: "{area}". Candidate subject: "{subject}" '
+              f'(Wikipedia article "{grounding["title"]}"). Article start:\n"""{grounding["text"][:900]}"""\n'
+              'Is this article a clear, documented example of the topic area, so a short video titled around it would be accurate? '
+              'Return ONLY JSON: {"fits": true or false, "reason": "<one short sentence>"}')
+    try:
+        d = llm.parse_json(llm.complete(ch["llm"], prompt, post))
+    except Exception:
+        return True, "check skipped"
+    return d.get("fits") is not False, str(d.get("reason", ""))
 
 
 def propose_subjects(ch: dict, area: str, avoid: list[str], n: int = 8, post=llm.http_post) -> list[str]:
