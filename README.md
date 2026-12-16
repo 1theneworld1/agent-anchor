@@ -57,3 +57,39 @@ python -m agent_anchor codex install
 ## License
 
 MIT License.
+
+## Quota & context guard (`anchor budget`)
+
+Makes your Claude plan last longer. It cannot raise or bypass limits; it only stops waste.
+
+```bash
+anchor budget install     # hooks + statusline in .claude/settings.json (use --no-statusline to keep yours)
+anchor budget status      # latest ctx / 5h / weekly numbers + this project's last session
+anchor budget report      # tokens, cache hit rate and repeated file reads per session
+anchor budget uninstall
+```
+
+- **Read guard** (PreToolUse:Read): blocks re-reading an unchanged file that is still in context (per session, per line range). The cache is reset on `/clear` and `/compact`. If the agent repeats the same Read right away, it is let through, so it can never get stuck.
+- **Prompt guard** (UserPromptSubmit): when the context is large (default 120k / 200k tokens, or 60% / 80%) or the 5-hour / weekly limit passes 75% / 90%, Claude is told to be economical and to suggest `/compact` or a new session. Thresholds: `ANCHOR_CTX_WARN_TOKENS`, `ANCHOR_CTX_CRITICAL_TOKENS`, `ANCHOR_CTX_WARN_PCT`, `ANCHOR_CTX_CRITICAL_PCT`, `ANCHOR_QUOTA_WARN_PCT`, `ANCHOR_QUOTA_CRITICAL_PCT`.
+- **Statusline**: `Sonnet | ctx 65%! | 5h 80%! (resets in 1h23m) | 7d 10% | cache 94% | $1.23`. Quota numbers exist only for Pro/Max subscribers and are shared with the prompt guard through `~/.anchor/usage.json`.
+- **Session start**: after `/clear`, `/compact` or a new session, your pinned `anchor rule` list is injected again.
+- **Bash guard** (PreToolUse:Bash): the first time a noisy build/test/install command (pytest, npm test/build, cargo, make, pip install ...) is run, Claude is told to run it via `anchor run --` instead: short output in context, full log on disk. Repeating the command lets it through; `ANCHOR_NO_TRIM=1` turns this off.
+- **Big-file guard**: a full read of a file over 150 KB is blocked once, with a hint to use Grep or offset/limit.
+- **Handoff** (`.anchor/handoff.md`): written on `/compact` and when the context becomes critical: recent requests, last assistant message, branch and changed files, pinned rules. A new session gets a one-line pointer (only within 12 hours), so you can start fresh cheaply and say "continue from .anchor/handoff.md".
+
+### Phone + PC (portable setup)
+
+Hooks run wherever Claude Code runs: your PC (terminal/desktop app) **and Claude Code on the web / in the phone app**. They do **not** run in plain claude.ai chat on the phone (no hooks exist there; use the habits below).
+
+```bash
+pip install git+https://github.com/<you>/agent-anchor      # puts `anchor` on PATH
+anchor budget install --global      # every project on this PC (~/.claude/settings.json)
+anchor budget install --portable    # one repo: commit .claude/settings.json, no absolute paths
+```
+
+- **PC:** `--global` once, done.
+- **Claude Code on the web / phone:** commit the `--portable` settings to the repo and add `pip install git+https://github.com/<you>/agent-anchor` to the environment's setup script. If `anchor` is missing, the hooks fail harmlessly (non-blocking) and nothing breaks.
+- **Claude chat on the phone:** no hooks. Start a new chat per topic, avoid pasting big files/logs, pick a smaller model for simple questions.
+- The quota numbers (`5h`, `7d`) come from the statusline, which only exists in the terminal app; cloud sessions still get the read, bash and big-file guards.
+
+- **Savings counter:** `anchor budget stats [--days N]` shows estimated tokens saved by each guard (repeated reads blocked, big-file reads avoided, command output trimmed). Overridden blocks are subtracted. Estimates use ~4 characters per token.

@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, core
+from . import budget
 from . import claude
 from . import codex
 from .core import AnchorError
@@ -73,6 +74,23 @@ def build_parser() -> argparse.ArgumentParser:
     claude_sub.add_parser("install", help="add a hook that snapshots before Bash/PowerShell commands")
     claude_sub.add_parser("uninstall", help="remove only the hook added by agent-anchor")
 
+    p_budget = sub.add_parser("budget", help="quota/context guard for Claude Code (read dedupe, context + limit warnings, statusline)")
+    budget_sub = p_budget.add_subparsers(dest="budget_command", required=True)
+    p_binst = budget_sub.add_parser("install", help="add read-guard, prompt-guard, session-start hooks and the statusline")
+    p_binst.add_argument("--portable", action="store_true", help="write `anchor hook <name>` commands (no absolute paths): safe to commit, works on any PC and in Claude Code on the web/phone; needs `anchor` on PATH")
+    p_binst.add_argument("--global", dest="global_scope", action="store_true", help="install for ALL projects in ~/.claude/settings.json (implies --portable)")
+    p_binst.add_argument("--no-statusline", action="store_true", help="do not touch the statusLine setting")
+    p_buninst = budget_sub.add_parser("uninstall", help="remove only what agent-anchor budget added")
+    p_buninst.add_argument("--global", dest="global_scope", action="store_true", help="remove from ~/.claude/settings.json")
+    budget_sub.add_parser("status", help="latest quota/context numbers and this project's latest session report")
+    p_bstats = budget_sub.add_parser("stats", help="estimated tokens saved by the guards")
+    p_bstats.add_argument("--days", type=int, default=7)
+    p_brep = budget_sub.add_parser("report", help="token report for this project's recent Claude Code sessions")
+    p_brep.add_argument("--sessions", type=int, default=5)
+
+    p_hook = sub.add_parser("hook", help="run a budget hook (used by --portable settings; reads Claude Code JSON on stdin)")
+    p_hook.add_argument("name", choices=sorted(budget.COMMANDS))
+
     p_codex = sub.add_parser("codex", help="OpenAI Codex CLI integration (.codex/hooks.json)")
     codex_sub = p_codex.add_subparsers(dest="codex_command", required=True)
     codex_sub.add_parser("install", help="add a hook that snapshots before Bash/PowerShell commands")
@@ -85,6 +103,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(errors="replace")
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "hook":
+        return budget.main([args.name])
     root = args.root.resolve() if args.root else core.find_root(Path.cwd())
     try:
         if args.command == "init":
@@ -149,6 +169,8 @@ def main(argv: list[str] | None = None) -> int:
             cmd = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
             summary = core.run_command(root, cmd)
             _print_run(summary)
+            if summary.get("hidden"):
+                budget.record_saving(root, "trim", summary["hidden_chars"] // 4)
             return summary["exit_code"]
         elif args.command == "wrap":
             cmd = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
@@ -173,6 +195,25 @@ def main(argv: list[str] | None = None) -> int:
             elif args.claude_command == "uninstall":
                 removed = claude.uninstall(root)
                 print("hook removed" if removed else "agent-anchor hook not found")
+        elif args.command == "budget":
+            if args.budget_command == "install":
+                res = budget.install(root, with_statusline=not args.no_statusline, portable=args.portable, global_scope=args.global_scope)
+                print("added: " + ", ".join(res["added"]) if res["added"] else "already installed")
+                if res["statusline_kept_foreign"]:
+                    print("note: you already have a statusLine; it was left untouched (quota numbers will not be recorded)")
+                print(f"settings file: {res['path']}")
+            elif args.budget_command == "uninstall":
+                print("removed" if budget.uninstall(root, global_scope=args.global_scope) else "agent-anchor budget not found")
+            elif args.budget_command == "status":
+                print("\n".join(budget.status_lines(root)))
+            elif args.budget_command == "stats":
+                print("\n".join(budget.format_savings(budget.savings_summary(root, args.days))))
+            elif args.budget_command == "report":
+                files = budget.project_transcripts(root)[: args.sessions]
+                if not files:
+                    print("no Claude Code transcripts found for this project")
+                for f in files:
+                    print("\n".join(budget.format_report(budget.session_report(f), f.stem[:8])))
         elif args.command == "codex":
             if args.codex_command == "install":
                 added = codex.install(root)
