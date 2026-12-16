@@ -1,6 +1,7 @@
 import datetime as dt
 import json
 import random
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -247,14 +248,14 @@ class UploadTests(unittest.TestCase):
 
 class AutopilotTests(unittest.TestCase):
     def deps(self, uploads, render=None):
-        def fake_render(scenes, theme, tts_cfg, workdir, out, hook=None, music=None):
+        def fake_render(scenes, theme, tts_cfg, workdir, out, hook=None, music=None, quality=None):
             out.parent.mkdir(parents=True, exist_ok=True); out.write_bytes(b"x" * 100)
             return {"path": out, "duration": 35.0, "words": []}
         def fake_upload(video, meta, token):
             uploads.append(meta); return f"V{len(uploads)}"
         return autopilot.Deps(http_get=fake_get, llm_post=fake_post, token=lambda s: "tok", upload=fake_upload,
                               fetch_metrics=lambda *a: {"views": 1000.0, "avg_view_pct": 70.0},
-                              render=render or fake_render, media_checks=False,
+                              render=render or fake_render, media_checks=False, critic=None,
                               set_thumbnail=lambda *a: True)
 
     NOW = dt.datetime(2026, 3, 1, 6, 0)
@@ -299,7 +300,7 @@ class AutopilotTests(unittest.TestCase):
         tmp, root = make_root(subjects={"pricing mistakes": ["Acme Corp"], "rebrands": ["Acme Corp"]})
         self.addCleanup(tmp.cleanup)
         ups, calls = [], []
-        def flaky_render(scenes, theme, tts_cfg, workdir, out, hook=None, music=None):
+        def flaky_render(scenes, theme, tts_cfg, workdir, out, hook=None, music=None, quality=None):
             calls.append(1)
             if len(calls) == 1:
                 raise RuntimeError("ffmpeg exploded")
@@ -334,7 +335,7 @@ class AutopilotTests(unittest.TestCase):
         self.assertFalse(autopilot.gate(35.0, {}, {"credit": "c"}))
 
 
-@unittest.skipUnless(subprocess.run(["which", "ffmpeg"], capture_output=True).returncode == 0, "ffmpeg missing")
+@unittest.skipUnless(shutil.which("ffmpeg") is not None, "ffmpeg missing")
 class RealRenderTests(unittest.TestCase):
     def test_renders_valid_vertical_mp4(self):
         from yt_growth import render
@@ -396,13 +397,14 @@ class MetadataTests(unittest.TestCase):
         self.assertIn("\\t(0,170", ass)
 
 
-@unittest.skipUnless(subprocess.run(["which", "ffmpeg"], capture_output=True).returncode == 0, "ffmpeg missing")
+@unittest.skipUnless(shutil.which("ffmpeg") is not None, "ffmpeg missing")
 class FullPipelineRealMediaTests(unittest.TestCase):
     def test_tick_with_real_render_audio_checks_thumbnail(self):
-        tmp, root = make_root(subjects={"pricing mistakes": ["Acme Corp", "A2"], "rebrands": ["Acme Corp", "B2"]})
+        # no pictures offline: the animated background is allowed here (the plain-share gate has its own tests)
+        tmp, root = make_root(subjects={"pricing mistakes": ["Acme Corp", "A2"], "rebrands": ["Acme Corp", "B2"]}, quality={"max_plain_pct": 100})
         self.addCleanup(tmp.cleanup)
         ups, thumbs = [], []
-        d = autopilot.Deps(http_get=fake_get, llm_post=fake_post, token=lambda s: "t",
+        d = autopilot.Deps(http_get=fake_get, llm_post=fake_post, token=lambda s: "t", critic=None,
                            upload=lambda v, m, t: (ups.append(m), "VID")[1],
                            set_thumbnail=lambda vid, img, tok: (thumbs.append(img), True)[1])
         log = autopilot.tick(root, dt.datetime(2026, 3, 1, 6, 0), d, live=True, seed=1)

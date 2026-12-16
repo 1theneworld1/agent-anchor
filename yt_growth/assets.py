@@ -271,25 +271,42 @@ def motion(seed: int) -> dict:
     return {"path": None, "kind": "motion", "seed": seed, "source": "generated", "credit": "", "url": ""}
 
 
+VARIANTS = ("wide establishing view", "tight close-up detail", "seen from above, dramatic angle", "low angle, strong silhouette")
+
+
 def pick_many(query: str, theme: dict, ch_assets: dict, cache: Path, seed: int, n: int, get=http_get,
               article: list[dict] | None = None, *, subject: str = "", abstract: bool = False,
               gen_prompt: str = "", gen=None, seen: set | None = None, people=(), person_pool: list[dict] | None = None,
-              scene_text: str = "") -> list[dict]:
-    """n visuals for one scene, never repeating (`seen` spans the whole video).
+              scene_text: str = "", gen_prompts=(), illus: int = 0, illus_max: int = 3, fill: str = "motion") -> list[dict]:
+    """Visuals for one scene (n shots), never repeating (`seen` spans the whole video).
 
     Every real PHOTO must pass `gen.check` (Gemini looks at it: related to the subject/scene? a recognisable person who is not
     the subject or an allowed person is rejected); without `gen` nothing is checked (tests, offline use).
 
     Scene that names real people (`people`): no search results at all. Only photos from those people's own Wikipedia articles
-    (`person_pool`), else a people-free illustration, else the animated background.
+    (`person_pool`), else people-free illustrations, else the animated background.
     Concrete scene: grounding-article photo -> Wikimedia Commons -> Openverse -> NASA (space topics only); Wikimedia/Openverse files
-    must mention the subject or the query keywords.
-    Abstract scene: a stylised illustration first, then the article photo.
-    Then Pexels footage (when a key is set, never in people scenes) and finally the animated background, which never fails."""
+    must mention the subject or the query keywords. Abstract scene: illustrations first, then the article photo.
+
+    `illus` > 0: aim for that many stylised illustrations per scene (one style prompt, symbolic, no people/logos/text) and only
+    n - illus real photos; when real photos run short, more illustrations fill in (up to `illus_max`, bounded by the generator's
+    per-video count / USD / daily limits). `gen_prompts` are distinct prompts for the scene (variants are derived when fewer).
+    fill="motion" pads with the animated background up to n (old behaviour); fill="reuse" returns only what was found and the
+    renderer re-uses those pictures with a different camera move; the animated background is used only when nothing was found."""
     key = os.environ.get(ch_assets.get("pexels_key_env", ""), "")
     seen = seen if seen is not None else set()
     people = tuple(people or ())
+    prompts = [p for p in (list(gen_prompts) or ([gen_prompt] if gen_prompt else [])) if p]
     got: list[dict] = []
+    tried_prompts = 0
+
+    def n_syn():
+        return sum(1 for a in got if a.get("synthetic"))
+
+    def n_real():
+        return sum(1 for a in got if a["kind"] != "motion" and not a.get("synthetic"))
+
+    real_goal = max(n - illus, 1) if illus else n
 
     def add(items):
         for a in items:
@@ -308,30 +325,57 @@ def pick_many(query: str, theme: dict, ch_assets: dict, cache: Path, seed: int, 
             except Exception:
                 pass                          # network/API hiccup: next source, ultimately animated background
 
-    def illustrate():
-        if gen is not None:
-            attempt(lambda: [gen.image(gen_prompt or query, subject, people)])
+    def illustrate(want: int):
+        """Up to `want` more illustrations in this scene (fewer when the generator's limits say stop)."""
+        nonlocal tried_prompts
+        if gen is None:
+            return
+        target = n_syn() + want
+        while n_syn() < target and len(got) < n and tried_prompts < max(want * 2, 2) + len(prompts) and n_syn() < illus_max + (0 if illus else 99):
+            i = tried_prompts
+            tried_prompts += 1
+            base = prompts[i] if i < len(prompts) else ((prompts[0] + ". " + VARIANTS[i % len(VARIANTS)]) if prompts else query)
+            before = len(got)
+            pth = gen.cache_path(base, subject, people)
+            if pth is not None and str(pth) in seen:      # same picture already used in this video: skip, costs nothing
+                continue
+            attempt(lambda: [gen.image(base, subject, people)])
+            if len(got) == before and not gen.available():
+                break
 
+    def real_sources(include_search: bool):
+        for _ in range(3):                    # grounding-article photo: first candidate that passes the check
+            if article and n_real() < real_goal and (illus or not any(a["source"] == "Wikipedia" for a in got)) and len(got) < n:
+                add([article.pop(0)])
+        if include_search:
+            if n_real() < real_goal and ch_assets.get("use_wikimedia", True):
+                attempt(lambda: wikimedia_many(query, cache, get, 3, subject))
+            if n_real() < real_goal and ch_assets.get("use_openverse", True):
+                attempt(lambda: openverse(query, cache, get, 3, subject))
+            if n_real() < real_goal and ch_assets.get("use_nasa", True) and SPACE.search(f"{query} {subject}"):
+                attempt(lambda: nasa(query, cache, get, 2, subject))
+        if key and n_real() < real_goal:
+            attempt(lambda: pexels_videos(query, key, cache, get, real_goal - n_real()))
+
+    want_illus = illus or 1
     if people:
-        for _ in range(3):                    # a person's own article: first portrait that passes the check
+        for _ in range(3):                    # a person's own article: first portraits that pass the check
             if person_pool and len(got) < min(n, 2):
                 add([person_pool.pop(0)])
-        illustrate()
+        illustrate(want_illus if illus else 1)
+    elif abstract:
+        illustrate(want_illus)
+        real_sources(False)
     else:
-        if abstract:
-            illustrate()
-        for _ in range(3):                    # grounding-article photo: first candidate that passes the check
-            if article and not any(a["source"] == "Wikipedia" for a in got) and len(got) < n:
-                add([article.pop(0)])
-        if not abstract:
-            if ch_assets.get("use_wikimedia", True):
-                attempt(lambda: wikimedia_many(query, cache, get, 3, subject))
-            if ch_assets.get("use_openverse", True):
-                attempt(lambda: openverse(query, cache, get, 3, subject))
-            if ch_assets.get("use_nasa", True) and SPACE.search(f"{query} {subject}"):
-                attempt(lambda: nasa(query, cache, get, 2, subject))
-        if key:
-            attempt(lambda: pexels_videos(query, key, cache, get, n - len(got)))
+        real_sources(True)
+        if illus:
+            illustrate(max(illus - n_syn(), 0))
+    if illus and len(got) < n:                # real photos ran short: more illustrations, within the generator's limits
+        illustrate(min(n - len(got), max(illus_max - n_syn(), 0)))
+    if fill == "reuse":
+        if not got:
+            got = [motion(seed * 31 + k) for k in range(n)]
+        return got[:n]
     k = 0
     while len(got) < n:                      # animated motion graphics, never a static slide
         got.insert(1 if len(got) > 1 else len(got), motion(seed * 31 + k))

@@ -40,7 +40,7 @@ def synth(text: str, out_wav: Path, cfg: dict, pad: float = 0.08) -> float:
                        input=text, text=True, capture_output=True, check=True)
     elif backend == "edge":  # pip install edge-tts (unofficial free service; fine for personal use, may change)
         raw = raw.with_suffix(".mp3")
-        _run(["edge-tts", "--voice", cfg.get("voice", "tr-TR-AhmetNeural"), "--text", text, "--rate", f"{int((cfg.get('speed', 1.0) - 1) * 100):+d}%", "--write-media", str(raw)])
+        _run(["edge-tts", "--voice", cfg.get("voice", "tr-TR-AhmetNeural"), "--text", text, "--rate", f"{round((cfg.get('speed', 1.0) - 1) * 100):+d}%", "--write-media", str(raw)])
     elif backend == "espeak":
         raw = raw.with_suffix(".wav")
         exe = shutil.which("espeak-ng") or shutil.which("espeak")

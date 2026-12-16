@@ -1,0 +1,280 @@
+{
+ "channel": "brand-autopsy",
+ "version": 1,
+ "source": "16 Shorts / 15 channels, analyzed by gemini-flash-latest from YouTube links (estimates, not ground truth); n is small and skews to Indian-English business channels",
+ "duration_sec": {
+  "min": 30,
+  "target": 48,
+  "max": 65,
+  "note": "ref median 49 s, p25-p75 35-67"
+ },
+ "cuts": {
+  "total": {
+   "min": 18.5,
+   "target": 21.0,
+   "max": 28.0,
+   "ref_min": 9,
+   "ref_max": 46
+  },
+  "seconds_per_cut": {
+   "min": 1.7,
+   "target": 2.3,
+   "max": 2.6
+  },
+  "cuts_in_first_5s": {
+   "min": 2,
+   "target": 3,
+   "max": 4
+  }
+ },
+ "pace": {
+  "words_per_minute": {
+   "min": 150,
+   "target": 165,
+   "max": 175
+  },
+  "note": "own TTS ran at 105-120 wpm"
+ },
+ "visual_mix_pct": {
+  "stock_or_b_roll_video": {
+   "min": 30,
+   "target": 42,
+   "max": 47
+  },
+  "talking_head_or_presenter": {
+   "min": 0,
+   "target": 25,
+   "max": 35,
+   "note": "we have no presenter: replace with real_photo/b-roll, not gradient"
+  },
+  "real_photo": {
+   "min": 4,
+   "target": 8,
+   "max": 15,
+   "note": "own b-0017 was 30%"
+  },
+  "motion_graphics_or_text_card": {
+   "min": 2,
+   "target": 8,
+   "max": 14,
+   "note": "own b-0017 was 55%"
+  },
+  "ai_or_illustration": {
+   "min": 0,
+   "target": 5,
+   "max": 15
+  },
+  "screen_recording_or_document_closeups": {
+   "min": 0,
+   "target": 0,
+   "max": 10
+  },
+  "chart_or_numbers_graphic": {
+   "min": 0,
+   "target": 0,
+   "max": 0,
+   "note": "almost never used in refs; numbers are shown as large text instead"
+  }
+ },
+ "plain_background_max_pct": 10,
+ "captions": {
+  "present": "present in 8/16 refs; keep ours",
+  "words_per_caption": {
+   "min": 1,
+   "target": 2,
+   "max": 3
+  },
+  "highlight_active_word": true,
+  "note": "refs rarely highlight; ours does and Gemini called it a strength"
+ },
+ "numbers_on_screen": {
+  "min": 2,
+  "target": 4,
+  "max": 6
+ },
+ "logos_shown": {
+  "min": 2,
+  "target": 2,
+  "max": 3
+ },
+ "hook": {
+  "types": {
+   "shocking_claim": 10,
+   "question": 4,
+   "story_start": 2
+  },
+  "on_screen_text_in_first_second": true,
+  "first_seconds": 3,
+  "rule": "first sentence names the brand and a surprising number or claim; visual change within 2 s"
+ },
+ "audio": {
+  "voice": "human in 16/16 refs; music in 15/16",
+  "background_music": true,
+  "sfx_density": "low-medium",
+  "note": "TTS is our biggest known gap; use fastest natural edge voice, raise rate"
+ },
+ "ending": {
+  "types": {
+   "summary": 10,
+   "cta": 5,
+   "loop": 1
+  },
+  "rule": "one-line lesson; a loop line is optional"
+ },
+ "raw_distributions": {
+  "duration_sec": {
+   "median": 49.35,
+   "p25": 35.08,
+   "p75": 67.45,
+   "min": 24.0,
+   "max": 74.93
+  },
+  "cuts_total": {
+   "median": 21.0,
+   "p25": 18.5,
+   "p75": 28.0,
+   "min": 9,
+   "max": 46
+  },
+  "sec_per_cut": {
+   "median": 2.28,
+   "p25": 1.72,
+   "p75": 2.56,
+   "min": 1.62,
+   "max": 3.33
+  },
+  "cuts_first5s": {
+   "median": 3.0,
+   "p25": 2.0,
+   "p75": 4.0,
+   "min": 1,
+   "max": 4
+  },
+  "captions": {
+   "median": 0.5,
+   "p25": 0.0,
+   "p75": 1.0,
+   "min": 0,
+   "max": 1
+  },
+  "words_per_caption": {
+   "median": 1.1,
+   "p25": 0.0,
+   "p75": 2.88,
+   "min": 0,
+   "max": 7.2
+  },
+  "caption_highlight": {
+   "median": 0.0,
+   "p25": 0.0,
+   "p75": 0.0,
+   "min": 0,
+   "max": 1
+  },
+  "wpm": {
+   "median": 165.0,
+   "p25": 150.0,
+   "p75": 174.25,
+   "min": 133,
+   "max": 182
+  },
+  "music": {
+   "median": 1.0,
+   "p25": 1.0,
+   "p75": 1.0,
+   "min": 0,
+   "max": 1
+  },
+  "numbers_on_screen": {
+   "median": 4.0,
+   "p25": 2.0,
+   "p75": 6.0,
+   "min": 1,
+   "max": 14
+  },
+  "charts": {
+   "median": 0.0,
+   "p25": 0.0,
+   "p75": 0.0,
+   "min": 0,
+   "max": 1
+  },
+  "logos": {
+   "median": 2.0,
+   "p25": 2.0,
+   "p75": 3.0,
+   "min": 2,
+   "max": 5
+  },
+  "hook_onscreen_text": {
+   "median": 1.0,
+   "p25": 0.0,
+   "p75": 1.0,
+   "min": 0,
+   "max": 1
+  },
+  "sfx": {
+   "median": 2.0,
+   "p25": 1.0,
+   "p75": 2.0,
+   "min": 0,
+   "max": 3
+  },
+  "vt_real_photo": {
+   "median": 7.5,
+   "p25": 4.0,
+   "p75": 15.0,
+   "min": 0,
+   "max": 50
+  },
+  "vt_stock_or_b_roll_video": {
+   "median": 42.5,
+   "p25": 30.0,
+   "p75": 47.25,
+   "min": 0,
+   "max": 65
+  },
+  "vt_screen_recording": {
+   "median": 0.0,
+   "p25": 0.0,
+   "p75": 10.0,
+   "min": 0,
+   "max": 20
+  },
+  "vt_ai_or_illustration": {
+   "median": 0.0,
+   "p25": 0.0,
+   "p75": 15.0,
+   "min": 0,
+   "max": 96
+  },
+  "vt_motion_graphics_or_text_card": {
+   "median": 7.5,
+   "p25": 2.5,
+   "p75": 13.75,
+   "min": 0,
+   "max": 35
+  },
+  "vt_talking_head": {
+   "median": 26.5,
+   "p25": 0.0,
+   "p75": 35.0,
+   "min": 0,
+   "max": 50
+  },
+  "vt_chart_or_numbers_graphic": {
+   "median": 0.0,
+   "p25": 0.0,
+   "p75": 0.0,
+   "min": 0,
+   "max": 12
+  },
+  "vt_other": {
+   "median": 0.0,
+   "p25": 0.0,
+   "p75": 0.0,
+   "min": 0,
+   "max": 0
+  }
+ }
+}

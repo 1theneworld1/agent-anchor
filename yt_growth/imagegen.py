@@ -29,8 +29,8 @@ ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions"
 VISION_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 API_REVISION = "2026-05-20"
 DEFAULTS = {"enabled": True, "model": "gemini-3.1-flash-lite-image", "image_size": "1K", "aspect_ratio": "9:16",
-            "max_per_video": 3, "max_per_day": 12, "max_wait_sec": 60, "key_env": "GEMINI_API_KEY",
-            "check_images": True, "vision_model": "gemini-flash-latest", "max_checks_per_video": 20, "max_checks_per_day": 200}
+            "max_per_video": 16, "max_per_day": 48, "max_usd_per_video": 0.55, "per_scene": 2, "per_scene_max": 3,
+            "max_wait_sec": 60, "key_env": "GEMINI_API_KEY", "check_images": True, "vision_model": "gemini-flash-latest", "max_checks_per_video": 20, "max_checks_per_day": 200}
 CREDIT = "AI-generated illustration (Google Gemini, SynthID watermarked)"
 IMAGE_USD = {"gemini-3.1-flash-lite-image": 0.0336}    # per 1K image, from the pricing page (see README note: verify before relying on it)
 
@@ -114,6 +114,7 @@ class Generator:
         self.sleep = sleep or (lambda s: time.sleep(s))      # resolved late so tests/callers can patch time.sleep
         self.today = today or dt.date.today().isoformat()
         self.used_video = 0
+        self.fresh_video = 0       # only these cost money
         self.checks_video = 0
         self.check_tokens_video = 0
         self.blocked = ""          # reason string once credits/quota gave up: no more waiting for the rest of the run
@@ -177,10 +178,27 @@ class Generator:
                 return None
 
     # ---------- illustrations ----------
+    def est_usd(self, extra: int = 0) -> float | None:
+        usd = IMAGE_USD.get(self.cfg["model"])
+        return None if usd is None else round((self.fresh_video + extra) * usd, 4)
+
+    def cost_capped(self) -> bool:
+        """Per-video spend ceiling (only fresh generations cost money; cache hits are free)."""
+        cap, nxt = self.cfg.get("max_usd_per_video"), self.est_usd(1)
+        return bool(cap is not None and nxt is not None and nxt > float(cap))
+
     def available(self) -> bool:
         c = self.cfg
         return bool(c["enabled"] and self.key and not self.blocked and self.used_video < int(c["max_per_video"])
-                    and self.used_today() < int(c["max_per_day"]))
+                    and self.used_today() < int(c["max_per_day"]) and not self.cost_capped())
+
+    def cache_path(self, prompt: str, subject: str = "", avoid=()) -> Path | None:
+        """Where this prompt's picture lives/would live (None when the prompt is unusable): lets callers skip duplicates for free."""
+        p = safe_prompt(prompt, subject, avoid)
+        if not p:
+            return None
+        c = self.cfg
+        return self.cache / ("gen_" + hashlib.sha1(f'{c["model"]}|{c["image_size"]}|{p}'.encode()).hexdigest()[:16] + ".jpg")
 
     def image(self, prompt: str, subject: str = "", avoid=()) -> dict | None:
         """One synthetic illustration asset, or None (caller falls back to motion graphics)."""
@@ -204,6 +222,7 @@ class Generator:
         self.used_video += 1
         if fresh:                    # a cache hit costs nothing, so it does not eat the daily budget
             self._bump(images=1)
+            self.fresh_video += 1
         return {"path": path, "kind": "image", "source": "Gemini", "credit": CREDIT, "url": "", "landscape": False,
                 "synthetic": True, "prompt": p, "model": c["model"]}
 
@@ -261,5 +280,6 @@ class Generator:
         c = self.cfg
         usd = IMAGE_USD.get(c["model"])
         return {"images_generated": self.used_video, "photo_checks": self.checks_video, "check_tokens": self.check_tokens_video,
-                "est_image_cost_usd": round(self.used_video * usd, 4) if usd is not None else None,
+                "est_image_cost_usd": round(self.fresh_video * usd, 4) if usd is not None else None,
+                "max_usd_per_video": c.get("max_usd_per_video"), "cost_cap_hit": self.cost_capped(),
                 "image_model": c["model"], "vision_model": c["vision_model"]}

@@ -63,7 +63,12 @@ def brand_overlay(theme: dict, out: Path):
     img.save(out)
 
 
-def scene_clip(a: dict, idx: int, dur: float, workdir: Path, grade: str, theme: dict | None = None) -> Path:
+# (zoom mode, focus x, focus y): every shot moves differently so consecutive cuts never feel like the same push-in
+DIRECTIONS = [("in", 0.5, 0.5), ("in", 0.15, 0.3), ("out", 0.5, 0.5), ("in", 0.85, 0.7), ("in", 0.5, 0.1), ("out", 0.2, 0.5),
+              ("in", 0.8, 0.25), ("in", 0.5, 0.9)]
+
+
+def scene_clip(a: dict, idx: int, dur: float, workdir: Path, grade: str, theme: dict | None = None, parallax: bool = True) -> Path:
     out = workdir / f"beat_{idx:03d}.mp4"
     frames = max(2, int(round(dur * FPS)))
     if a["kind"] == "motion":
@@ -79,7 +84,8 @@ def scene_clip(a: dict, idx: int, dur: float, workdir: Path, grade: str, theme: 
     else:
         img = Image.open(a["path"]).convert("RGB")
         prep = workdir / f"prep_{idx:02d}.png"
-        if img.width / img.height > 0.8:     # landscape photo: show it whole over a blurred cover copy
+        landscape = img.width / img.height > 0.8
+        if landscape:                        # landscape photo: show it whole over a blurred cover copy
             s = max(1296 / img.width, 2304 / img.height)
             bg = img.resize((int(img.width * s) + 1, int(img.height * s) + 1), Image.LANCZOS)
             left, top = (bg.width - 1296) // 2, (bg.height - 2304) // 2
@@ -93,12 +99,29 @@ def scene_clip(a: dict, idx: int, dur: float, workdir: Path, grade: str, theme: 
             img = img.resize((int(img.width * s) + 1, int(img.height * s) + 1), Image.LANCZOS)
             left, top = (img.width - 1296) // 2, (img.height - 2304) // 2
             img.crop((left, top, left + 1296, top + 2304)).save(prep)
-        z_in = idx % 2 == 0
-        zexpr = f"'1+0.14*on/{frames}'" if z_in else f"'1.14-0.14*on/{frames}'"
-        pan = ("iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)") if idx % 3 else (f"(iw-iw/zoom)*on/{frames}", "ih/2-(ih/zoom/2)")
-        vf = (f"zoompan=z={zexpr}:x='{pan[0]}':y='{pan[1]}':d={frames}:s={W}x{H}:fps={FPS},{grade},format=yuv420p")
-        ffmpeg(["-i", prep.name, "-vf", vf, "-frames:v", str(frames), "-an", "-c:v", "libx264",
-                "-preset", "veryfast", "-crf", "19", out.name], workdir)
+        mode, ax, ay = DIRECTIONS[idx % len(DIRECTIONS)]
+        if landscape or not parallax:        # one layer, directional zoom towards (ax, ay)
+            z = f"'1+0.16*on/{frames}'" if mode == "in" else f"'1.16-0.16*on/{frames}'"
+            vf = (f"zoompan=z={z}:x='(iw-iw/zoom)*{ax}':y='(ih-ih/zoom)*{ay}':d={frames}:s={W}x{H}:fps={FPS},{grade},format=yuv420p")
+            ffmpeg(["-i", prep.name, "-vf", vf, "-frames:v", str(frames), "-an", "-c:v", "libx264",
+                    "-preset", "veryfast", "-crf", "19", out.name], workdir)
+        else:                                # 2.5D parallax: soft-blurred background drifts slowly, the centre layer moves faster
+            base = Image.open(prep).convert("RGB")
+            bgp = workdir / f"pbg_{idx:02d}.png"
+            Image.eval(base.filter(ImageFilter.GaussianBlur(10)), lambda v: int(v * 0.8)).save(bgp)
+            mask = Image.new("L", base.size, 0)
+            ImageDraw.Draw(mask).ellipse([base.width * 0.12, base.height * 0.2, base.width * 0.88, base.height * 0.8], fill=255)
+            fgp = workdir / f"pfg_{idx:02d}.png"
+            fg = base.convert("RGBA")
+            fg.putalpha(mask.filter(ImageFilter.GaussianBlur(120)))
+            fg.save(fgp)
+            zb = f"'1+0.06*on/{frames}'" if mode == "in" else f"'1.06-0.06*on/{frames}'"
+            zf = f"'1+0.2*on/{frames}'" if mode == "in" else f"'1.2-0.2*on/{frames}'"
+            g = (f"[0:v]zoompan=z={zb}:x='(iw-iw/zoom)*{1 - ax}':y='(ih-ih/zoom)*{ay}':d={frames}:s={W}x{H}:fps={FPS}[b];"
+                 f"[1:v]format=rgba,zoompan=z={zf}:x='(iw-iw/zoom)*{ax}':y='(ih-ih/zoom)*{ay}':d={frames}:s={W}x{H}:fps={FPS}[f];"
+                 f"[b][f]overlay=format=auto,{grade},format=yuv420p")
+            ffmpeg(["-i", bgp.name, "-i", fgp.name, "-filter_complex", g, "-frames:v", str(frames), "-an", "-c:v", "libx264",
+                    "-preset", "veryfast", "-crf", "19", out.name], workdir)
     return out
 
 
@@ -119,6 +142,18 @@ def split_beats(text: str, max_words: int = 8) -> list[str]:
         last = beats.pop()
         beats[-1] += " " + last
     return beats or [text]
+
+
+def plan_beats(text: str, dur: float, max_cut: float = 2.6, min_dur: float = 1.1) -> tuple[list[str], list[float]]:
+    """Split a scene so that NO shot is longer than max_cut seconds: shrink the words-per-shot until every shot fits."""
+    best = None
+    for mw in range(8, 2, -1):
+        beats = split_beats(text, mw)
+        durs = beat_durations(beats, dur, min_dur)
+        best = (beats, durs)
+        if max(durs) <= max_cut:
+            break
+    return best
 
 
 def beat_durations(beats: list[str], total: float, min_dur: float = 1.1) -> list[float]:
@@ -179,20 +214,23 @@ def make_sfx(cuts: list[float], total: float, workdir: Path) -> Path:
 
 
 def render(scenes: list[dict], theme: dict, tts_cfg: dict, workdir: Path, out: Path,
-           hook: str | None = None, music: Path | None = None) -> dict:
+           hook: str | None = None, music: Path | None = None, quality: dict | None = None) -> dict:
     """scenes: [{text, asset:{path,kind}}]. Returns {path, duration, words}."""
     workdir.mkdir(parents=True, exist_ok=True)
     grade = "eq=contrast=1.08:saturation=1.05:brightness=-0.03,vignette=PI/4.5"
-    clips, wavs, words, t, k, cuts = [], [], [], 0.0, 0, []
+    max_cut = float((quality or {}).get("max_sec_per_cut", 2.6))
+    clips, wavs, words, t, k, cuts, shots = [], [], [], 0.0, 0, [], []
     for i, sc in enumerate(scenes):
         wav = workdir / f"voice_{i:02d}.wav"
         pad = 0.0 if i == len(scenes) - 1 else 0.08            # no dead air at the end: the loop restarts instantly
         dur = tts.synth(sc["text"], wav, tts_cfg, pad)
         words += tts.word_timings(sc["text"], t, dur, pad)
-        beats = split_beats(sc["text"])
+        beats, bdurs = plan_beats(sc["text"], dur, max_cut)
         pool = sc.get("assets") or [sc["asset"]]
-        for b, bd in zip(beats, beat_durations(beats, dur)):
-            clips.append(scene_clip(pool[k % len(pool)], k, bd, workdir, grade, theme))
+        for b, bd in zip(beats, bdurs):
+            a = pool[k % len(pool)]
+            clips.append(scene_clip(a, k, bd, workdir, grade, theme))
+            shots.append((bd, a["kind"]))
             k += 1
         wavs.append(wav)
         t += dur
@@ -224,4 +262,9 @@ def render(scenes: list[dict], theme: dict, tts_cfg: dict, workdir: Path, out: P
     ffmpeg([*inputs, "-filter_complex", f"{vgraph};{agraph}", "-map", "[v]", "-map", "[aud]", "-t", f"{total:.3f}",
             "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-maxrate", "10M", "-bufsize", "20M", "-pix_fmt", "yuv420p", "-r", str(FPS),
             "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-movflags", "+faststart", str(out.resolve())], workdir)
-    return {"path": out, "duration": total, "words": words, "raw": workdir / "video_raw.mp4", "scene_ends": [round(c / total, 4) for c in cuts]}
+    nwords = sum(len(sc["text"].split()) for sc in scenes)
+    report = {"cuts": len(shots), "avg_sec_per_cut": round(total / len(shots), 2), "max_sec_per_cut": round(max(d for d, _ in shots), 2),
+              "plain_pct": round(100 * sum(d for d, kd in shots if kd == "motion") / total, 1),
+              "wpm": round(nwords / total * 60), "words": nwords, "duration": round(total, 2)}
+    return {"path": out, "duration": total, "words": words, "raw": workdir / "video_raw.mp4", "scene_ends": [round(c / total, 4) for c in cuts],
+            "report": report}

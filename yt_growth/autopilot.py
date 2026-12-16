@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import analytics, assets, channels, config, db, hooks, imagegen, llm, metadata, planner, render, research, script, thumbnail, upload
+from . import analytics, assets, channels, config, critic, db, hooks, imagegen, llm, metadata, planner, render, research, script, thumbnail, upload
 
 MIN_SEC, MAX_SEC = 12.0, 179.0
 _upload_mod = upload  # Deps has a field named `upload`, which shadows the module inside the class body
@@ -26,9 +26,26 @@ class Deps:
     fetch_metrics: Callable = analytics.fetch
     fetch_curve: Callable = analytics.fetch_curve
     render: Callable = render.render
+    critic: Callable | None = critic.review       # None only in tests; the gate fails closed when the critic cannot run
     set_thumbnail: Callable = _upload_mod.set_thumbnail
     media_checks: bool = True
     extra: dict = field(default_factory=dict)
+
+
+def quality_problems(report: dict | None, q: dict) -> list[str]:
+    """Measured gate (from the renderer, not from a model): cut speed, plain-background share, speaking pace."""
+    if not report:
+        return []                                  # test renderers without a report
+    p = []
+    if report["avg_sec_per_cut"] > q["max_sec_per_cut"]:
+        p.append(f'cuts too slow: {report["avg_sec_per_cut"]} s/cut > {q["max_sec_per_cut"]}')
+    if report["max_sec_per_cut"] > q["max_sec_per_cut"] + 0.4:
+        p.append(f'a shot lasts {report["max_sec_per_cut"]} s')
+    if report["plain_pct"] > q["max_plain_pct"]:
+        p.append(f'plain background/text scenes {report["plain_pct"]}% > {q["max_plain_pct"]}%')
+    if not q["wpm_min"] <= report["wpm"] <= q["wpm_max"]:
+        p.append(f'speaking pace {report["wpm"]} wpm outside {q["wpm_min"]}-{q["wpm_max"]}')
+    return p
 
 
 def _utc(local_iso: str, offset_h: float) -> str:
@@ -115,6 +132,7 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
         except Exception:
             article = []
     scenes, credits, visuals = [], [], []
+    q = ch["quality"]
     th = ch["theme"]
     gen = imagegen.Generator(ch["assets"].get("image_gen"), cache, ws.parent / "imagegen_usage.json",
                              palette=f'{th.get("bg1", "#0B0F1A")}, {th.get("bg2", "#2A1020")} and accent {th.get("accent", "#FF3B30")}',
@@ -138,10 +156,14 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
     for i, s in enumerate(sc["scenes"]):
         text = s["narration"].strip()
         who = script.scene_people(s, subject)
+        igc = {**imagegen.DEFAULTS, **(ch["assets"].get("image_gen") or {})}
+        est = max(len(text.split()) / (q["target_wpm"] / 60), 1.2)
+        n_beats = len(render.plan_beats(text, est, q["max_sec_per_cut"])[0])
         pool = assets.pick_many(s["visual_query"], ch["theme"], ch["assets"], cache,
-                                int(brief["id"][2:]) * 10 + i, len(render.split_beats(text)), deps.http_get, article,
-                                subject=subject, abstract=bool(s.get("abstract")), gen_prompt=str(s.get("illustration_prompt") or ""),
-                                gen=gen, seen=seen, people=who, scene_text=text,
+                                int(brief["id"][2:]) * 10 + i, n_beats, deps.http_get, article,
+                                subject=subject, abstract=bool(s.get("abstract")), gen_prompts=script.scene_illustrations(s),
+                                gen=gen, seen=seen, people=who, scene_text=text, fill="reuse",
+                                illus=int(igc["per_scene"]) + (1 if i in (0, len(sc["scenes"]) - 1) else 0), illus_max=int(igc["per_scene_max"]),
                                 person_pool=[a for n_ in who for a in person_photos(n_)] if who else None)
         visuals.append({"people": who, "assets": [
             {"source": a["source"], "kind": a["kind"], "credit": a["credit"], "url": a["url"], "synthetic": bool(a.get("synthetic")),
@@ -154,8 +176,9 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
     music = assets.music_track(ch["assets"].get("music_dir", ""), random.Random(brief["id"]))
     out = vdir / "final.mp4"
     theme = {**ch["theme"], "lang": ch["lang"]}
-    res = deps.render(scenes, theme, ch["tts"], vdir / "work", out, hook=sc.get("hook_overlay"), music=music)
+    res = deps.render(scenes, theme, ch["tts"], vdir / "work", out, hook=sc.get("hook_overlay"), music=music, quality=q)
     problems = gate(res["duration"], sc, grounding)
+    problems += quality_problems(res.get("report"), q)
     if deps.media_checks:
         problems += media_problems(out)
     try:
@@ -168,8 +191,14 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
     problems += metadata.coherence_problems(title, sc, subject, grounding["title"], sc.get("hook_overlay"))
     if grounding.get("verified") not in ("exact", "search"):
         problems.append("subject was not verified against its source article")
+    review = None
+    if not problems and deps.critic and (q.get("critic") or {}).get("enabled", True):
+        review = deps.critic(str(out), q.get("critic"))
+        ok, why = critic.verdict(review, q.get("critic"))
+        problems += why
     if problems:
-        save_script({"status": "rejected", "title": title, "problems": problems})
+        save_script({"status": "rejected", "title": title, "problems": problems, "render_report": res.get("report"), "critic": review,
+                     "ai_usage": gen.summary()})
         raise RuntimeError("quality gate: " + "; ".join(problems))
     tags = metadata.clean_tags(sc.get("tags", []) + [subject])
     desc = metadata.build_description(sc, ch["lang"], subject, grounding, credits, sc.get("tags", []))
@@ -183,7 +212,7 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
             "retention": sc.get("_retention"), "scene_ends": res.get("scene_ends")}
     save_script({"status": "produced", "visuals": visuals,
                  "synthetic_visuals": sum(v["synthetic"] for sc_v in visuals for v in sc_v["assets"]),
-                 "ai_usage": gen.summary(),
+                 "ai_usage": gen.summary(), "render_report": res.get("report"), "critic": review,
                  "contains_synthetic_media": True, "image_generation_log": gen.log, "title": title, "description": desc, "tags": tags, "credits": credits,
                  "duration": res["duration"], "hook_overlay_on_screen": sc.get("hook_overlay")})
     shutil.rmtree(vdir / "work", ignore_errors=True)

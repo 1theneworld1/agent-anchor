@@ -264,7 +264,7 @@ class SyntheticMarkingTests(unittest.TestCase):
         flat = [v for sc in rec["visuals"] for v in sc["assets"]]
         syn = [v for v in flat if v["synthetic"]]
         self.assertEqual(len(syn), rec["synthetic_visuals"])
-        self.assertTrue(1 <= len(syn) <= 3)
+        self.assertTrue(1 <= len(syn) <= 16)               # per-scene illustrations, bounded by max_per_video
         self.assertTrue(all(v["source"] == "Gemini" and v["prompt"] and v["model"] for v in syn))
         self.assertTrue(rec["contains_synthetic_media"])
         self.assertIn(imagegen.CREDIT, rec["credits"])

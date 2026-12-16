@@ -5,7 +5,7 @@ import re
 
 from . import llm, metadata, retention
 
-WORDS_PER_SEC = {"tr": 2.3, "en": 2.6}
+WORDS_PER_SEC = {"tr": 2.65, "en": 2.7}      # ~160 words/min: the pace of the reference Shorts (style_targets.json)
 NUM = re.compile(r"\d[\d.,]*")
 
 
@@ -58,9 +58,19 @@ def scene_people(scene: dict, subject: str = "") -> list[str]:
     return keep[:3]
 
 
-def target_words(length_bucket: str, lang: str) -> int:
+def target_words(length_bucket: str, lang: str, wpm: float | None = None) -> int:
     lo, hi = (int(x) for x in length_bucket.split("-"))
-    return int(((lo + hi) / 2) * WORDS_PER_SEC.get(lang, 2.4))
+    wps = wpm / 60 if wpm else WORDS_PER_SEC.get(lang, 2.4)
+    return int(((lo + hi) / 2) * wps)
+
+
+def scene_illustrations(scene: dict, limit: int = 3) -> list[str]:
+    """The scene's illustration prompts: "illustration_prompts" (2-3) plus the legacy single "illustration_prompt"."""
+    raw = scene.get("illustration_prompts")
+    out = [x.strip() for x in raw if isinstance(x, str) and x.strip()] if isinstance(raw, list) else []
+    if isinstance(scene.get("illustration_prompt"), str) and scene["illustration_prompt"].strip():
+        out.append(scene["illustration_prompt"].strip())
+    return list(dict.fromkeys(out))[:limit]
 
 
 def _digits(text: str) -> set[str]:
@@ -92,12 +102,15 @@ HARD RULES
 - First scene must open with a hook that creates curiosity in under 12 words. Last scene gives a payoff or a loop back to the hook.
 - Short spoken sentences. No filler, no "in this video". No clickbait that SOURCE cannot support.
 - Each scene gets a "visual_query": 2-4 English words for stock footage/photo search (concrete, filmable).
-- Scenes whose idea cannot be filmed or photographed (a decision, a mistake, a feeling, a trend) are ABSTRACT: set "abstract": true and
-  write "illustration_prompt": one English sentence describing a SYMBOLIC stylised illustration (objects, shapes, scenery such as an
-  empty shelf, a falling arrow, a cracked mirror). Never name a person, company or product in it, no text, no logos, no documents,
-  no faces. Use at most 3 abstract scenes; every other scene gets "abstract": false and is covered by real photos.
+- EVERY scene gets "illustration_prompts": 2 or 3 English sentences, each a DIFFERENT symbolic stylised illustration of that scene's
+  idea (objects, shapes, scenery such as an empty shelf, a falling arrow, a cracked mirror, a locked door, a crowd of empty chairs),
+  so the scene can change picture every ~2 seconds. Never name a person, company or product in them, no text, no letters or digits,
+  no logos, no documents, no faces, no human figures. Scenes whose idea cannot be filmed or photographed (a decision, a mistake, a
+  feeling, a trend) are ABSTRACT: set "abstract": true; every other scene gets "abstract": false and is covered by real photos plus
+  these illustrations.
+- Pace: the narration is read at about 160 words per minute; keep sentences short and concrete so a new picture fits every ~2 seconds.
 - "people": the full names of every real person the narration names or clearly refers to (founders, executives, celebrities), else [].
-  For a scene with people, "illustration_prompt" is REQUIRED (a symbolic scene without any person) because search photos of people
+  For a scene with people, "illustration_prompts" are REQUIRED (symbolic scenes without any person) because search photos of people
   are never used; the only photos allowed there are the ones from that person's own Wikipedia article.
 - If SOURCE is about a real person's tragedy or crime, stay factual and respectful.
 {fix}
@@ -116,7 +129,7 @@ OPEN_LOOPS: list the main question you open, as {{"question": "...", "opens": <s
 LOOP_LINE: the final sentence of the video, written to flow back into the first sentence.
 
 Return ONLY JSON: {{"titles": ["..."], "open_loops": [{{"question": "...", "opens": 1, "closes": 6}}], "loop_line": "...", "hook_overlay": "<max 6 words, {lang}>", "thumbnail_text": "...",
-"scenes": [{{"narration": "...", "visual_query": "...", "abstract": false, "illustration_prompt": "", "people": []}}], "tags": ["..."], "description": "..."}}"""
+"scenes": [{{"narration": "...", "visual_query": "...", "abstract": false, "illustration_prompts": ["...", "..."], "people": []}}], "tags": ["..."], "description": "..."}}"""
 
 
 def validate(s: dict, grounding_text: str, words_target: int, subject: str = "", grounding_title: str | None = None) -> list[str]:
@@ -161,7 +174,7 @@ def validate(s: dict, grounding_text: str, words_target: int, subject: str = "",
 
 
 def generate(ch: dict, brief: dict, subject: str, grounding: dict, post=llm.http_post, tries: int = 3):
-    words = target_words(brief["arms"]["length"], ch["lang"])
+    words = target_words(brief["arms"]["length"], ch["lang"], (ch.get("quality") or {}).get("target_wpm"))
     problems: list[str] | None = None
     for attempt in range(tries):
         raw = llm.complete(ch["llm"], build_prompt(ch, brief, subject, grounding, words, problems), post)
