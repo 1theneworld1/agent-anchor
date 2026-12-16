@@ -1,0 +1,23 @@
+[
+  {
+    "name": "Brand Autopsy",
+    "niche": "why famous brands failed: pricing, rebrands, leadership decisions",
+    "lang": "tr",
+    "topics": ["pricing mistakes", "failed rebrands", "leadership decisions", "product flops"],
+    "theme": {"accent": "#FF3B30", "bg1": "#0B0F1A", "bg2": "#2A1020", "brand_tag": "Brand Autopsy"},
+    "tts": {"backend": "piper", "model": "C:/piper/tr_TR-dfki-medium.onnx", "bin": "C:/piper/piper.exe"},
+    "llm": {"provider": "ollama", "model": "llama3.1", "url": "http://localhost:11434"},
+    "assets": {"pexels_key_env": "PEXELS_API_KEY", "music_dir": "C:/music-cc0"},
+    "upload": {"client_secret": "C:/secrets/brand-autopsy-client.json"},
+    "max_posts_per_day": 2
+  },
+  {
+    "name": "The Psyche Lab",
+    "niche": "psychology concepts and famous experiments explained simply",
+    "lang": "tr",
+    "topics": ["cognitive biases", "famous experiments", "everyday habits"],
+    "theme": {"accent": "#5AC8FA", "bg1": "#08121C", "bg2": "#12304A", "brand_tag": "The Psyche Lab"},
+    "max_posts_per_day": 2,
+    "enabled": false
+  }
+]

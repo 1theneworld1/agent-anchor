@@ -1,0 +1,61 @@
+"""Multi-channel registry. Each channel gets its own workspace (own bandit, own DB)."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from . import config, db, hooks
+
+THEME_DEFAULT = {"accent": "#FF3B30", "bg1": "#0B0F1A", "bg2": "#1D2B4F", "font": "DejaVu Sans",
+                 "fontsdir": "", "brand_tag": ""}
+CHANNEL_DEFAULTS = {
+    "enabled": True, "name": "", "slug": "", "niche": "", "lang": "tr", "topics": [],
+    "theme": THEME_DEFAULT,
+    "tts": {"backend": "piper", "model": "", "voice": "tr-TR-AhmetNeural", "bin": "piper"},
+    "llm": {"provider": "ollama", "model": "llama3.1", "url": "http://localhost:11434", "command": []},
+    "assets": {"pexels_key_env": "PEXELS_API_KEY", "music_dir": "", "use_wikimedia": True},
+    "upload": {"client_secret": "", "utc_offset_hours": 3, "privacy_when_unaudited": "private",
+               "synthetic_disclosure": True, "category_id": "27", "max_per_day": 6},
+    "research_lang": "en", "subjects": {},
+    "max_posts_per_day": 2, "length_buckets": ["25-40", "40-60"],
+}
+
+
+def slugify(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = json.loads(json.dumps(base))
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def load_all(root: Path) -> list[dict]:
+    p = Path(root) / "channels.json"
+    if not p.exists():
+        raise config.ConfigError(f"{p} not found. Copy examples/channels.example.json there and edit it.")
+    chans = []
+    for raw in json.loads(p.read_text(encoding="utf-8")):
+        ch = _merge(CHANNEL_DEFAULTS, raw)
+        ch["slug"] = ch["slug"] or slugify(ch["name"])
+        chans.append(ch)
+    return chans
+
+
+def workspace(root: Path, ch: dict) -> Path:
+    """Create/refresh the channel's workspace (config + seeded hook templates)."""
+    ws = Path(root) / ch["slug"]
+    cfg_path = config.path(ws)
+    cfg = json.loads(json.dumps(config.DEFAULTS))
+    if cfg_path.exists():
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg.update(lang=ch["lang"], niche=ch["niche"], topics=ch["topics"], max_posts_per_day=ch["max_posts_per_day"])
+    cfg.setdefault("dimensions", {})["length"] = ch["length_buckets"]
+    config.save(ws, {**config.DEFAULTS, **cfg})
+    store = db.Store(ws)
+    hooks.seed(store, ch["lang"], config.DEFAULTS["dimensions"]["hook"])
+    store.close()
+    return ws

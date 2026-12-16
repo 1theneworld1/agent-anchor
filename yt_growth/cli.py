@@ -8,7 +8,7 @@ import statistics
 import sys
 from pathlib import Path
 
-from . import bandit, config, db, forecast, hooks, ingest, planner, scoring, sim
+from . import autopilot, bandit, channels, config, db, forecast, hooks, ingest, planner, scoring, sim, upload
 
 DEFAULT_DIR = ".ytgrowth"
 
@@ -153,6 +153,43 @@ def cmd_simulate(args):
     return 0
 
 
+def cmd_channels(args):
+    root = Path(args.dir)
+    for ch in channels.load_all(root):
+        print(f"{'on ' if ch['enabled'] else 'off'} {ch['slug']:<22} {ch['name']:<20} {ch['niche']}")
+    return 0
+
+
+def cmd_auth(args):
+    root = Path(args.dir)
+    ch = next((c for c in channels.load_all(root) if c["slug"] == args.slug), None)
+    if not ch:
+        print(f"error: unknown channel {args.slug}", file=sys.stderr)
+        return 1
+    p = upload.authorize(ch["upload"]["client_secret"], ch["slug"])
+    print(f"token saved: {p}")
+    return 0
+
+
+def cmd_autopilot(args):
+    import time
+    root = Path(args.dir)
+    while True:
+        for line in autopilot.tick(root, dt.datetime.now(), live=args.live, only=args.only):
+            print(line, flush=True)
+        if args.once:
+            return 0
+        time.sleep(args.every * 60)
+
+
+def cmd_make(args):
+    """Produce one video now, never uploads. For previewing the look and the script quality."""
+    root = Path(args.dir)
+    log = autopilot.tick(root, dt.datetime.now(), live=False, only=args.slug)
+    print("\n".join(log))
+    return 0
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="ytgrowth", description="Self-improving YouTube Shorts experiment engine")
     p.add_argument("--dir", default=DEFAULT_DIR)
@@ -170,6 +207,13 @@ def build_parser():
     s = sub.add_parser("cycle"); s.add_argument("--metrics"); s.add_argument("-n", type=int, default=3); s.add_argument("--seed", type=int); s.set_defaults(fn=cmd_cycle)
     s = sub.add_parser("forecast"); [s.add_argument("--" + k.replace("_", "-"), dest=k, type=float) for k in ("rpm_usd", "usd_try", "goal_try")]; s.set_defaults(fn=cmd_forecast)
     s = sub.add_parser("simulate"); s.add_argument("--videos", type=int, default=200); s.add_argument("--topics", type=int, default=8); s.add_argument("--seed", type=int, default=7); s.set_defaults(fn=cmd_simulate)
+    s = sub.add_parser("channels"); s.set_defaults(fn=cmd_channels)
+    s = sub.add_parser("auth"); s.add_argument("slug"); s.set_defaults(fn=cmd_auth)
+    s = sub.add_parser("make"); s.add_argument("slug"); s.set_defaults(fn=cmd_make)
+    s = sub.add_parser("autopilot")
+    s.add_argument("--live", action="store_true", help="really upload (default: dry run)")
+    s.add_argument("--once", action="store_true"); s.add_argument("--every", type=int, default=180, help="minutes between ticks")
+    s.add_argument("--only"); s.set_defaults(fn=cmd_autopilot)
     return p
 
 

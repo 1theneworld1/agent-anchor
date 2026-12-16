@@ -1,0 +1,327 @@
+import datetime as dt
+import json
+import random
+import subprocess
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from unittest import mock
+
+from yt_growth import (analytics, assets, autopilot, captions, channels, config, db, llm, research, script,
+                       tts, upload)
+
+SOURCE = ("Acme Corp was founded in 1998 and became a household name. " * 4 +
+          "In 2004 the company doubled its prices, and by 2006 half of its customers had left. " * 3 +
+          "Analysts later blamed the pricing decision for the decline of the brand. " * 3)
+
+
+def good_script(n_scenes=6, words=14):
+    body = " ".join(["kelime"] * (words - 4))
+    scenes = [{"narration": f"Marka 1998 yılında kuruldu {body}.", "visual_query": "empty store"}] * n_scenes
+    return {"title": "Marka nasıl battı", "hook_overlay": "MARKA NASIL BİTTİ", "scenes": scenes,
+            "tags": ["marka"], "description": "Kısa bir vaka analizi."}
+
+
+def fake_get(url, headers=None, timeout=30):
+    if "list=search" in url:
+        return json.dumps({"query": {"search": [{"title": "Acme Corp"}]}}).encode()
+    if "prop=extracts" in url:
+        return json.dumps({"query": {"pages": {"1": {"extract": SOURCE}}}}).encode()
+    if "commons.wikimedia.org" in url:
+        return json.dumps({"query": {"pages": {}}}).encode()
+    raise OSError("offline")
+
+
+def fake_post(url, payload, headers=None, timeout=300):
+    prompt = payload.get("prompt", "")
+    if "Propose" in prompt:
+        return {"response": json.dumps({"subjects": ["Acme Corp"]})}
+    return {"response": json.dumps(good_script())}
+
+
+def make_root(**over):
+    tmp = tempfile.TemporaryDirectory()
+    root = Path(tmp.name)
+    ch = {"name": "Brand Autopsy", "niche": "brand failures", "topics": ["pricing mistakes", "rebrands"],
+          "tts": {"backend": "silent"}, "max_posts_per_day": 1, "length_buckets": ["25-40"],
+          "theme": {"brand_tag": "Brand Autopsy"}}
+    ch.update(over)
+    (root / "channels.json").write_text(json.dumps([ch]))
+    return tmp, root
+
+
+class ScriptTests(unittest.TestCase):
+    def test_valid_script_passes(self):
+        self.assertEqual(script.validate(good_script(), SOURCE, 84), [])
+
+    def test_invented_number_rejected(self):
+        s = good_script()
+        s["scenes"][1]["narration"] = "Satışlar 73 yüzde düştü " + "kelime " * 10
+        self.assertTrue(any("73" in p for p in script.validate(s, SOURCE, 84)))
+
+    def test_placeholder_and_length_rejected(self):
+        s = good_script()
+        s["scenes"][0]["narration"] = "{fact} " + "kelime " * 10
+        self.assertTrue(any("placeholder" in p for p in script.validate(s, SOURCE, 84)))
+        self.assertTrue(script.validate(good_script(words=3), SOURCE, 84))
+
+    def test_generate_retries_with_feedback(self):
+        calls = []
+        def post(url, payload, headers=None, timeout=0):
+            calls.append(payload["prompt"])
+            bad = len(calls) == 1
+            return {"response": json.dumps(good_script(words=2) if bad else good_script())}
+        ch = dict(channels.CHANNEL_DEFAULTS, name="X", niche="n")
+        brief = {"arms": {"topic": "t", "hook": "question", "length": "25-40"}, "hook_text": "h"}
+        out = script.generate(ch, brief, "Acme Corp", {"title": "Acme", "text": SOURCE}, post)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("rejected", calls[1])
+        self.assertTrue(out["scenes"])
+
+    def test_parse_json_tolerates_fences(self):
+        self.assertEqual(llm.parse_json('```json\n{"a": 1}\n```'), {"a": 1})
+
+
+class AssetsAndResearchTests(unittest.TestCase):
+    def test_wikipedia_grounding(self):
+        g = research.wikipedia("Acme", "en", fake_get)
+        self.assertEqual(g["title"], "Acme Corp")
+        self.assertIn("CC BY-SA", g["credit"])
+
+    def test_wikimedia_license_filter_and_credit(self):
+        def get(url, headers=None, timeout=30):
+            if "commons.wikimedia.org" in url:
+                return json.dumps({"query": {"pages": {
+                    "1": {"title": "File:Bad.jpg", "imageinfo": [{"width": 2000, "thumburl": "http://x/bad.jpg",
+                          "extmetadata": {"LicenseShortName": {"value": "All rights reserved"}}}]},
+                    "2": {"title": "File:Good.jpg", "imageinfo": [{"width": 2000, "thumburl": "http://x/good.jpg",
+                          "descriptionurl": "http://x/d", "extmetadata": {"LicenseShortName": {"value": "CC BY-SA 4.0"},
+                          "Artist": {"value": "<a>Jane</a>"}}}]}}}}).encode()
+            return b"JPEGDATA"
+        with tempfile.TemporaryDirectory() as t:
+            a = assets.wikimedia("factory", Path(t), get)
+            self.assertIn("Good.jpg", a["credit"])
+            self.assertIn("Jane", a["credit"])
+            self.assertIn("CC BY-SA", a["credit"])
+
+    def test_beats_cover_text_and_durations_sum(self):
+        from yt_growth import render
+        text = "Bu markanın batmasına sadece tek bir karar yetti, ve kimse fark etmedi. Sonra her şey değişti!"
+        beats = render.split_beats(text)
+        self.assertEqual(" ".join(beats), text)
+        self.assertTrue(all(len(b.split()) <= 9 for b in beats))
+        d = render.beat_durations(beats, 7.0)
+        self.assertAlmostEqual(sum(d), 7.0, places=6)
+        self.assertGreaterEqual(min(d), 1.0)
+
+    def test_pexels_videos_distinct_and_portrait(self):
+        def get(url, headers=None, timeout=30):
+            if "videos/search" in url:
+                return json.dumps({"videos": [{"duration": 9, "url": f"u{i}", "user": {"name": f"U{i}"},
+                    "video_files": [{"width": 1080, "height": 1920, "link": f"http://x/{i}.mp4"},
+                                    {"width": 1920, "height": 1080, "link": f"http://x/l{i}.mp4"}]} for i in range(5)]}).encode()
+            return b"MP4"
+        with tempfile.TemporaryDirectory() as t:
+            vs = assets.pexels_videos("q", "key", Path(t), get, 3)
+        self.assertEqual([v["kind"] for v in vs], ["video"] * 3)
+        self.assertEqual(len({str(v["path"]) for v in vs}), 3)
+        self.assertIn("Pexels", vs[0]["credit"])
+
+    def test_pick_falls_back_to_procedural_on_network_failure(self):
+        def boom(url, headers=None, timeout=30):
+            raise OSError("down")
+        with tempfile.TemporaryDirectory() as t:
+            a = assets.pick("q", channels.THEME_DEFAULT, {"use_wikimedia": True}, Path(t) / "c", 1, Path(t), boom)
+            self.assertEqual((a["source"], a["kind"]), ("generated", "motion"))
+            many = assets.pick_many("q", channels.THEME_DEFAULT, {"use_wikimedia": True}, Path(t) / "c", 1, 4, boom)
+            self.assertEqual(len(many), 4)
+            self.assertEqual(len({m["seed"] for m in many}), 4)  # no repeated visual
+
+
+class CaptionTests(unittest.TestCase):
+    def test_ass_has_style_field_and_highlights(self):
+        words = tts.word_timings("bu bir deneme cümlesi", 0.0, 2.0)
+        ass = captions.build(words, channels.THEME_DEFAULT, hook="KANCA")
+        self.assertIn("Format: Layer,Start,End,Style,Name", ass)
+        self.assertIn(",Hook,,", ass)
+        self.assertIn("\\fscx112", ass)
+        self.assertAlmostEqual(words[-1][2], 2.0 - 0.18, places=2)
+
+
+class UploadTests(unittest.TestCase):
+    def serve(self, fail_first_put=False):
+        state = {"got": bytearray(), "puts": 0, "meta": None}
+        outer = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_POST(self):
+                state["meta"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                self.send_response(200)
+                self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/session")
+                self.send_header("Content-Length", "0"); self.end_headers()
+            def do_PUT(self):
+                n = int(self.headers["Content-Length"]); data = self.rfile.read(n)
+                state["puts"] += 1
+                cr = self.headers["Content-Range"]
+                if cr.startswith("bytes */"):
+                    self.send_response(308)
+                    if state["got"]:
+                        self.send_header("Range", f"bytes=0-{len(state['got']) - 1}")
+                    self.send_header("Content-Length", "0"); self.end_headers(); return
+                if fail_first_put and state["puts"] == 1:
+                    self.send_response(503); self.send_header("Content-Length", "0"); self.end_headers(); return
+                rng, total = cr.split(" ")[1].split("/")
+                a, b = (int(x) for x in rng.split("-"))
+                assert a == len(state["got"]), (a, len(state["got"]))
+                state["got"] += data
+                if b + 1 == int(total):
+                    body = json.dumps({"id": "VID42"}).encode()
+                    self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_response(308); self.send_header("Range", f"bytes=0-{b}")
+                    self.send_header("Content-Length", "0"); self.end_headers()
+
+        srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        return srv, state
+
+    def _run(self, fail):
+        srv, state = self.serve(fail)
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "v.mp4"; payload = bytes(range(256)) * 10
+            f.write_bytes(payload)
+            meta = upload.metadata("T", "D", ["a"], "27", "2026-01-01T10:00:00.000Z", True)
+            with mock.patch.object(upload, "CHUNK", 1000):
+                vid = upload.upload(f, meta, "tok", f"http://127.0.0.1:{srv.server_port}", sleep=lambda s: None)
+        self.assertEqual(vid, "VID42")
+        self.assertEqual(bytes(state["got"]), payload)
+        return state
+
+    def test_chunked_upload_and_metadata(self):
+        st = self._run(False)
+        self.assertEqual(st["meta"]["status"]["privacyStatus"], "private")
+        self.assertEqual(st["meta"]["status"]["publishAt"], "2026-01-01T10:00:00.000Z")
+        self.assertTrue(st["meta"]["status"]["containsSyntheticMedia"])
+
+    def test_resumes_after_server_error(self):
+        self._run(True)
+
+    def test_analytics_parsing(self):
+        def get(url, token):
+            self.assertIn("video%3D%3Dabc", url)
+            return {"columnHeaders": [{"name": "video"}, {"name": "views"}, {"name": "averageViewPercentage"},
+                                      {"name": "shares"}], "rows": [["abc", 1200, 81.5, 9]]}
+        m = analytics.fetch("tok", "abc", "2026-01-01", "2026-01-08", get)
+        self.assertEqual(m, {"views": 1200.0, "avg_view_pct": 81.5, "shares": 9.0})
+
+
+class AutopilotTests(unittest.TestCase):
+    def deps(self, uploads, render=None):
+        def fake_render(scenes, theme, tts_cfg, workdir, out, hook=None, music=None):
+            out.parent.mkdir(parents=True, exist_ok=True); out.write_bytes(b"x" * 100)
+            return {"path": out, "duration": 35.0, "words": []}
+        def fake_upload(video, meta, token):
+            uploads.append(meta); return f"V{len(uploads)}"
+        return autopilot.Deps(http_get=fake_get, llm_post=fake_post, token=lambda s: "tok", upload=fake_upload,
+                              fetch_metrics=lambda *a: {"views": 1000.0, "avg_view_pct": 70.0},
+                              render=render or fake_render)
+
+    NOW = dt.datetime(2026, 3, 1, 6, 0)
+
+    def test_dry_run_produces_but_never_uploads(self):
+        tmp, root = make_root(subjects={"pricing mistakes": ["Acme Corp", "A2"], "rebrands": ["Acme Corp", "B2"]})
+        self.addCleanup(tmp.cleanup)
+        ups = []
+        log = autopilot.tick(root, self.NOW, self.deps(ups), live=False, seed=1)
+        self.assertEqual(ups, [])
+        self.assertTrue(any("DRY-RUN" in l for l in log), log)
+
+    def test_live_uploads_scheduled_with_credits_and_disclosure(self):
+        tmp, root = make_root(subjects={"pricing mistakes": ["Acme Corp"], "rebrands": ["Acme Corp"]})
+        self.addCleanup(tmp.cleanup)
+        ups = []
+        log = autopilot.tick(root, self.NOW, self.deps(ups), live=True, seed=1)
+        self.assertTrue(ups, log)
+        for m in ups:
+            self.assertEqual(m["status"]["privacyStatus"], "private")
+            self.assertIn("publishAt", m["status"])
+            self.assertTrue(m["status"]["containsSyntheticMedia"])
+            self.assertIn("Wikipedia", m["snippet"]["description"])
+            self.assertIn("#Shorts", m["snippet"]["description"])
+        # a second tick must not overfill the queue
+        n = len(ups)
+        autopilot.tick(root, self.NOW, self.deps(ups), live=True, seed=2)
+        self.assertEqual(len(ups), n)
+
+    def test_utc_conversion(self):
+        self.assertEqual(autopilot._utc("2026-03-01T18:00:00", 3), "2026-03-01T15:00:00.000Z")
+
+    def test_pause_file_stops_everything(self):
+        tmp, root = make_root()
+        self.addCleanup(tmp.cleanup)
+        (root / "PAUSE").write_text("")
+        ups = []
+        self.assertIn("PAUSE", autopilot.tick(root, self.NOW, self.deps(ups), live=True)[0])
+        self.assertEqual(ups, [])
+
+    def test_one_failure_does_not_stop_the_batch_and_is_recorded(self):
+        tmp, root = make_root(subjects={"pricing mistakes": ["Acme Corp"], "rebrands": ["Acme Corp"]})
+        self.addCleanup(tmp.cleanup)
+        ups, calls = [], []
+        def flaky_render(scenes, theme, tts_cfg, workdir, out, hook=None, music=None):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("ffmpeg exploded")
+            out.parent.mkdir(parents=True, exist_ok=True); out.write_bytes(b"x")
+            return {"path": out, "duration": 35.0, "words": []}
+        log = autopilot.tick(root, self.NOW, self.deps(ups, flaky_render), live=True, seed=3)
+        self.assertTrue(any("FAILED" in l for l in log), log)
+        self.assertEqual(len(ups), 1)
+
+    def test_daily_upload_cap(self):
+        tmp, root = make_root(subjects={"pricing mistakes": ["Acme Corp", "A2", "A3", "A4"], "rebrands": ["Acme Corp", "B2", "B3", "B4"]},
+                              max_posts_per_day=3, upload={"max_per_day": 1})
+        self.addCleanup(tmp.cleanup)
+        ups = []
+        log = autopilot.tick(root, self.NOW, self.deps(ups), live=True, seed=1)
+        self.assertEqual(len(ups), 1)
+        self.assertTrue(any("cap reached" in l for l in log))
+
+    def test_harvest_feeds_metrics_back(self):
+        tmp, root = make_root(subjects={"pricing mistakes": ["Acme Corp"], "rebrands": ["Acme Corp"]})
+        self.addCleanup(tmp.cleanup)
+        ups = []
+        autopilot.tick(root, self.NOW, self.deps(ups), live=True, seed=1)
+        later = self.NOW + dt.timedelta(days=4)
+        log = autopilot.tick(root, later, self.deps(ups), live=True, seed=1)
+        self.assertTrue(any("metrics" in l for l in log), log)
+
+    def test_gate_rejects_bad_duration(self):
+        self.assertTrue(autopilot.gate(5.0, {}, {"credit": "c"}))
+        self.assertFalse(autopilot.gate(35.0, {}, {"credit": "c"}))
+
+
+@unittest.skipUnless(subprocess.run(["which", "ffmpeg"], capture_output=True).returncode == 0, "ffmpeg missing")
+class RealRenderTests(unittest.TestCase):
+    def test_renders_valid_vertical_mp4(self):
+        from yt_growth import render
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            theme = dict(channels.THEME_DEFAULT, brand_tag="Test")
+            scenes = [{"text": f"Bu {i}. sahne için kısa bir deneme cümlesi.", "asset": assets.procedural(theme, i, t / f"b{i}.jpg")}
+                      for i in range(2)]
+            r = render.render(scenes, theme, {"backend": "silent"}, t / "w", t / "o.mp4", hook="KANCA")
+            probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                    "stream=width,height,codec_name", "-of", "csv=p=0", str(r["path"])],
+                                   capture_output=True, text=True).stdout.strip()
+            self.assertEqual(probe, "h264,1080,1920")
+            self.assertGreater(r["duration"], 2.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

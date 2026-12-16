@@ -66,8 +66,39 @@ class Store:
 
     def scheduled_count(self, date: str) -> int:
         return self.db.execute(
-            "SELECT COUNT(*) FROM briefs WHERE substr(scheduled,1,10)=? AND status!='dropped'", (date,)
+            "SELECT COUNT(*) FROM briefs WHERE substr(scheduled,1,10)=? AND status NOT IN ('dropped','failed')", (date,)
         ).fetchone()[0]
+
+    def update_brief(self, brief_id: str, **fields):
+        row = self.get_brief(brief_id)
+        b = json.loads(row["brief"])
+        b.update(fields)
+        self.db.execute("UPDATE briefs SET brief=? WHERE id=?", (json.dumps(b, ensure_ascii=False), brief_id))
+        self.db.commit()
+
+    def set_status(self, brief_id: str, status: str):
+        self.db.execute("UPDATE briefs SET status=? WHERE id=?", (status, brief_id))
+        self.db.commit()
+
+    def used_subjects(self) -> list[str]:
+        out = []
+        for r in self.db.execute("SELECT brief FROM briefs").fetchall():
+            s = json.loads(r["brief"]).get("subject")
+            if s:
+                out.append(s)
+        return out
+
+    def harvest_due(self, now_iso: str) -> list:
+        """Published videos whose next analytics checkpoint (2d, 7d, 28d) has arrived."""
+        import datetime as dt
+        now = dt.datetime.fromisoformat(now_iso)
+        due = []
+        for r in self.db.execute("SELECT id, video_id, published_at FROM briefs WHERE status='published' AND video_id IS NOT NULL").fetchall():
+            age = (now - dt.datetime.fromisoformat(r["published_at"])).days
+            n = self.db.execute("SELECT COUNT(*) FROM metrics WHERE brief_id=?", (r["id"],)).fetchone()[0]
+            if (n == 0 and age >= 2) or (n == 1 and age >= 7) or (n == 2 and age >= 28):
+                due.append(r)
+        return due
 
     # metrics
     def add_metric(self, brief_id: str, captured: str, m: dict):
