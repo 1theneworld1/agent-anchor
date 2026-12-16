@@ -8,7 +8,7 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
-from yt_growth import assets, autopilot, channels, critic, imagegen, render, script, tts
+from yt_growth import assets, autopilot, channels, critic, graphics, imagegen, render, script, tts
 from tests.test_yt_pipeline import AutopilotTests, REAL, good_script, make_root
 from tests.test_yt_visuals import GenFixture, img_response, png, vision_response
 
@@ -183,9 +183,9 @@ class CostCapTests(GenFixture):
 
     def test_new_defaults(self):
         d = imagegen.DEFAULTS
-        self.assertEqual((d["per_scene"], d["per_scene_max"], d["max_per_video"], d["max_per_day"], d["max_usd_per_video"]), (2, 3, 16, 48, 0.55))
-        # the ceiling really covers the plan: up to 16 images * 0.0336 USD < 0.55
-        self.assertLess(16 * imagegen.IMAGE_USD["gemini-3.1-flash-lite-image"], d["max_usd_per_video"])
+        self.assertEqual((d["per_scene"], d["per_scene_max"], d["max_per_video"], d["max_per_day"], d["max_usd_per_video"]), (2, 2, 4, 48, 0.55))
+        # the ceiling really covers the plan: up to 4 images * 0.0336 USD < 0.55
+        self.assertLess(4 * imagegen.IMAGE_USD["gemini-3.1-flash-lite-image"], d["max_usd_per_video"])
 
 
 class ScriptAndTtsTests(unittest.TestCase):
@@ -473,7 +473,7 @@ class CheapRepairTests(RetryAndCostTests):
 
     def test_pace_miss_keeps_script_and_visuals_and_only_changes_the_voice(self):
         n, patch = self.count_generate()
-        slow = {**GOOD, "wpm": 125}
+        slow = {**GOOD, "wpm": 90}
         with patch:
             log, root, calls = self.run_with([slow, GOOD], images=True)
         r = self.rec(root)
@@ -499,21 +499,22 @@ class CheapRepairTests(RetryAndCostTests):
         counter = []
 
         def fake_pick(*a, **k):
-            i = len(counter) % 6
+            i = len(counter) % 3                                     # picture scenes are 2, 4 and 6 (the others are motion graphics)
             counter.append(i)
-            return [motion(i)] if i == 1 else [pic(f"s{i}a"), pic(f"s{i}b")]
+            return [motion(i)] if i == 0 else [pic(f"s{i}a"), pic(f"s{i}b")]
         n, patch = self.count_generate()
         with patch, mock.patch.object(assets, "pick_many", side_effect=fake_pick):
             log, root, calls = self.run_with([plain, GOOD])
         r = self.rec(root)
         self.assertEqual((r["status"], len(r["attempts"])), ("produced", 2), r.get("problems"))
-        self.assertEqual(len(counter), 6)                            # visuals were picked once, not again for the retry
+        self.assertEqual(len(counter), 3)                            # visuals were picked once, not again for the retry
         self.assertEqual(r["attempts"][1]["fix"], {"reuse": True})
         self.assertEqual(r["attempts"][1]["cost"]["images"], 0)
         second = self.render_args[1][1]
         self.assertTrue(all(a["kind"] != "motion" for scene in second for a in scene))
-        self.assertEqual(second[1][0]["path"], "s0a.png")          # scene 2 borrowed from its nearest neighbour (scene 1)
+        self.assertEqual(second[1][0]["path"], "s1a.png")          # scene 2 borrowed from the nearest picture scene (scene 4)
         self.assertTrue(r["visuals"][1]["assets"][0]["reused_from_scene"])
+        self.assertTrue(all(a["kind"] == "graphic" for a in second[0]))      # motion graphics are never donors and never replaced
 
     def test_person_photos_are_not_reused_in_other_scenes(self):
         plain = {**GOOD, "plain_pct": 31.3}
@@ -522,15 +523,15 @@ class CheapRepairTests(RetryAndCostTests):
         illus = {"path": "i.png", "kind": "image", "source": "generated", "credit": "", "url": "", "synthetic": True, "prompt": "p", "model": "m"}
         calls = []
 
-        def fake_pick(*a, **k):
+        def fake_pick(*a, **k):                                      # scene 2 (photo, person), scene 4 (photo, no picture found), scene 6
             calls.append(1)
-            i = (len(calls) - 1) % 6
-            return {0: [motion], 1: [person], 2: [illus]}.get(i, [illus])
+            return [[person], [motion], [illus]][(len(calls) - 1) % 3]
         with mock.patch.object(assets, "pick_many", side_effect=fake_pick), \
                 mock.patch.object(script, "scene_people", side_effect=lambda sc, subj="": ["Meg Whitman"] if sc["narration"] == REAL[1] else []):
             self.run_with([plain, GOOD])
         second = self.render_args[1][1]
-        self.assertNotIn("p.jpg", [a["path"] for a in second[0]])         # the person photo of scene 2 did not travel to scene 1
+        self.assertNotIn("p.jpg", [a["path"] for a in second[3]])         # scene 2 has the person photo; scene 4 must not borrow it
+        self.assertTrue(all(a["kind"] != "motion" for a in second[3]))
 
     def test_structural_miss_still_rewrites(self):
         n, patch = self.count_generate()
@@ -640,3 +641,143 @@ class AdvisoryAndPauseTests(GenFixture):
         r = json.loads(next(root.glob("*/videos/b-0001/script.json")).read_text(encoding="utf-8"))
         self.assertEqual(r["status"], "paused_daily_limit")
         self.assertIn("yarın devam", r["stop_reason"])
+
+
+SPECS = {
+    "counter": {"type": "counter", "value": 1.75, "decimals": 2, "suffix": "milyar dolar", "label": "Toplanan para"},
+    "bars": {"type": "bars", "title": "Abone", "items": [{"label": "Hedef", "value": 74}, {"label": "Gerçek", "value": 9}]},
+    "timeline": {"type": "timeline", "events": [{"when": "Nisan 2020", "text": "Lansman"}, {"when": "Aralık 2020", "text": "Kapanış"}]},
+    "kinetic": {"type": "kinetic", "words": ["Tek karar", "Büyük hata"]},
+    "versus": {"type": "versus", "title": "Plan", "left": {"title": "Beklenti", "points": ["Büyüme"]}, "right": {"title": "Gerçek", "points": ["Kayıp"]}},
+    "chart": {"type": "chart", "direction": "down", "title": "Abone", "start_label": "Önce", "end_label": "Sonra", "value_text": "-%88"},
+}
+
+
+class GraphicsTests(unittest.TestCase):
+    def test_every_type_has_a_valid_example_and_bad_specs_are_named(self):
+        self.assertEqual(set(SPECS), set(graphics.TYPES))
+        for t, sp in SPECS.items():
+            self.assertEqual(graphics.spec_problems(sp), [], t)
+        for bad in ({"type": "pie"}, {"type": "counter"}, {"type": "bars", "items": [{"label": "a", "value": 1}]},
+                    {"type": "timeline", "events": []}, {"type": "kinetic", "words": ["x"]}, {"type": "versus", "left": {}, "right": {}},
+                    {"type": "chart", "direction": "sideways"}, None, "x"):
+            self.assertTrue(graphics.spec_problems(bad), bad)
+
+    def test_frames_animate_and_stay_out_of_the_caption_zone(self):
+        c = graphics.canvas_for(TH)
+        for t, sp in SPECS.items():
+            first, mid, last = (graphics.frame(c, sp, p).copy() for p in (0.0, 0.5, 1.0))
+            self.assertNotEqual(first.tobytes(), mid.tobytes(), t)             # something moves
+            self.assertEqual(first.size, (1080, 1920))
+            base = c.base
+            from PIL import ImageChops
+            for im in (mid, last):
+                lower = ImageChops.difference(im.crop((0, 1340, 1080, 1920)), base.crop((0, 1340, 1080, 1920))).getbbox()
+                self.assertIsNone(lower, f"{t} draws into the caption zone")
+
+    def test_counter_counts_up_from_zero_with_turkish_separators(self):
+        self.assertEqual(graphics._fmt(1234567.891, 2), "1.234.567,89")
+        self.assertEqual(graphics._fmt(1.75, 2), "1,75")
+
+    def test_numbers_in_specs_are_extracted(self):
+        self.assertEqual(sorted(graphics.spec_numbers(SPECS["timeline"])), ["2020", "2020"])
+        self.assertEqual(graphics.spec_values(SPECS["bars"]), [74.0, 9.0])
+        self.assertEqual(graphics.spec_values({"type": "counter", "value": 5, "start": 0, "decimals": 2}), [5.0])
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg missing")
+    def test_a_scene_renders_as_consecutive_slices_of_one_animation(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        a = {"kind": "graphic", "spec": SPECS["counter"], "path": None}
+        c1 = render.scene_clip(a, 0, 1.0, d, "eq=contrast=1.0", TH, t0=0.0, scene_dur=2.0)
+        c2 = render.scene_clip(a, 1, 1.0, d, "eq=contrast=1.0", TH, t0=1.0, scene_dur=2.0)
+        self.assertTrue(c1.exists() and c2.exists() and c1.stat().st_size > 1000)
+        self.assertNotEqual(c1.read_bytes(), c2.read_bytes())
+
+
+class SceneTypeRuleTests(unittest.TestCase):
+    SRC = "Quibi raised 1.75 billion dollars in 2018 and closed in 2020 after 66 months."
+    RULES = {"max_illustration": 3, "min_graphic_types": 3}
+
+    def scenes(self, *kinds):
+        out = []
+        for k in kinds:
+            if k in graphics.TYPES:
+                out.append({"narration": "x y z", "scene_type": k, "graphic": dict(SPECS[k])})
+            elif k == "illustration":
+                out.append({"narration": "x y z", "scene_type": k, "illustration_prompts": ["An empty shelf"]})
+            else:
+                out.append({"narration": "x y z", "scene_type": k, "visual_query": "store"})
+        return out
+
+    def test_good_mix_passes(self):
+        sc = self.scenes("counter", "photo", "chart", "kinetic", "illustration", "versus")
+        sc[0]["graphic"]["value"] = 1.75
+        sc[0]["graphic"]["suffix"] = "milyar dolar"
+        sc[1]["graphic"] = None
+        sc[3]["graphic"] = {"type": "kinetic", "words": ["Tek karar", "8 ay"]}
+        src = self.SRC + " 8 months 74 9 88"
+        self.assertEqual(script.scene_type_problems(sc, src + " 2020 2018", self.RULES), [])
+
+    def test_rules(self):
+        f = lambda *k, src=None: script.scene_type_problems(self.scenes(*k), src or self.SRC + " 74 9 88 8", self.RULES)
+        self.assertTrue(any("at most 3 illustration" in p for p in f("counter", "illustration", "chart", "illustration", "kinetic", "illustration", "illustration")))
+        self.assertTrue(any("at least 3 different" in p for p in f("counter", "photo", "counter", "photo")))
+        self.assertTrue(any("in a row" in p for p in f("counter", "counter", "chart", "kinetic")))
+        self.assertTrue(any("scene_type must be" in p for p in script.scene_type_problems([{"narration": "x", "scene_type": "hologram"}], self.SRC, self.RULES)))
+        self.assertTrue(any("needs illustration_prompts" in p for p in script.scene_type_problems(
+            [{"narration": "x", "scene_type": "illustration"}], self.SRC, self.RULES)))
+        bad = self.scenes("counter", "chart", "kinetic")
+        bad[0]["graphic"] = {"type": "counter", "value": 999}
+        self.assertTrue(any("graphic value 999 not in SOURCE" in p for p in script.scene_type_problems(bad, self.SRC, self.RULES)))
+        bad[0]["graphic"] = {"type": "counter", "value": 1750000000, "suffix": "dolar"}      # unit conversion of "1.75 billion" is fine
+        self.assertFalse(any("graphic value" in p for p in script.scene_type_problems(bad, self.SRC, self.RULES)))
+        bad[0]["graphic"] = {"type": "counter", "value": 1.75, "label": "x" * 45}
+        self.assertTrue(any("too long" in p for p in script.scene_type_problems(bad, self.SRC, self.RULES)))
+        bad[0]["graphic"] = {"type": "counter", "value": 1.75, "label": "2031 yılı"}
+        self.assertTrue(any("graphic number 2031" in p for p in script.scene_type_problems(bad, self.SRC, self.RULES)))
+
+    def test_legacy_scripts_without_types_are_not_checked(self):
+        self.assertEqual(script.validate(good_script(), "x", 84, types=None) and [], [])
+
+    def test_graphic_text_is_localised_to_turkish(self):
+        s = {"scenes": [{"narration": "a", "graphic": {"type": "counter", "value": 1, "label": "$250,000 bilet", "suffix": "$1.5B"}}]}
+        o = script.localize_numbers(s, "tr")["scenes"][0]["graphic"]
+        self.assertEqual((o["label"], o["suffix"], o["value"], o["type"]), ("250.000 dolar bilet", "1,5 milyar dolar", 1, "counter"))
+
+    def test_prompt_lists_every_type_and_the_illustration_cap(self):
+        ch = dict(channels.CHANNEL_DEFAULTS, name="X", niche="n")
+        pr = script.build_prompt(ch, {"arms": {"topic": "t", "hook": "question", "length": "25-40"}, "hook_text": "h"}, "Acme", {"title": "A", "text": "src"}, 80)
+        for t in graphics.TYPES + ("photo", "illustration"):
+            self.assertIn(f'"{t}"', pr)
+        self.assertIn("at most 3 emphasis scenes", pr)
+
+
+class GraphicScenesInPipelineTests(RetryAndCostTests):
+    def test_graphic_scenes_cost_no_images_and_are_not_plain(self):
+        log, root, calls = self.run_with([GOOD], images=True)
+        r = self.rec(root)
+        self.assertEqual(r["status"], "produced", r.get("problems"))
+        kinds = [v["scene_type"] for v in r["visuals"]]
+        self.assertEqual(kinds, ["kinetic", "photo", "chart", "photo", "versus", "illustration"])
+        for v, k in zip(r["visuals"], kinds):
+            if k in graphics.TYPES:
+                self.assertEqual([a["kind"] for a in v["assets"]], ["graphic"])
+                self.assertEqual(v["assets"][0]["graphic"], k)
+                self.assertFalse(v["assets"][0]["synthetic"])
+        self.assertLessEqual(r["ai_usage"]["images_generated"], 4)
+        scenes = self.render_args[0][1]
+        self.assertTrue(all(a["kind"] == "graphic" for a in scenes[0]))
+
+
+class CaptionQuietTests(unittest.TestCase):
+    def test_number_popups_are_skipped_over_a_motion_graphic(self):
+        from yt_growth import captions
+        theme = {"font": "Inter", "accent": "#FF3B30", "lang": "tr"}
+        words = [("Quibi", 0.0, 0.4), ("1,75", 0.5, 0.9), ("milyar", 1.0, 1.4), ("2020", 5.0, 5.4)]
+        full = captions.build(words, theme)
+        self.assertEqual(full.count(",Stat,"), 4)                       # two popups (text + underline) per number
+        quiet = captions.build(words, theme, quiet=[(0.0, 3.0)])
+        self.assertEqual(quiet.count(",Stat,"), 2)                      # only the 2020 outside the graphic scene is left
+        stat_lines = [l for l in quiet.splitlines() if l.startswith("Dialogue") and ",Stat," in l]
+        self.assertTrue(any("2020" in l for l in stat_lines) and not any("1,75" in l for l in stat_lines))

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from . import llm, metadata, retention
+from . import graphics, llm, metadata, retention
 
 WORDS_PER_SEC = {"tr": 2.65, "en": 2.7}      # ~160 words/min: the pace of the reference Shorts (style_targets.json)
 NUM = re.compile(r"\d[\d.,]*")
@@ -139,6 +139,8 @@ def localize_numbers(s: dict, lang: str) -> dict:
     for sc in s.get("scenes") or []:
         if isinstance(sc, dict):
             sc["narration"] = tr_text(sc.get("narration"))
+            if isinstance(sc.get("graphic"), dict):
+                sc["graphic"] = graphics.localize(sc["graphic"], tr_text)
     return s
 
 
@@ -201,6 +203,8 @@ def build_prompt(ch: dict, brief: dict, subject: str, grounding: dict, words: in
                  limits: tuple[int, int] | None = None) -> str:
     lang = "Turkish" if ch["lang"] == "tr" else "English"
     limits = limits or (int(words * 0.7), int(words * 1.3))
+    wpm = int((ch.get("quality") or {}).get("target_wpm", 160))
+    max_illus = int((ch.get("quality") or {}).get("max_illustration_scenes", 3))
     fix = ("\nYour previous attempt was rejected for: " + "; ".join(problems) + ". Fix these.\n") if problems else ""
     return f"""You write voice-over scripts for a vertical short video on the channel "{ch['name']}" (niche: {ch['niche']}).
 Language: {lang}. Subject: {subject}. Topic area: {brief['arms']['topic']}.
@@ -225,17 +229,25 @@ HARD RULES
 - Every number or year you write must appear in SOURCE.
 - First scene must open with a hook that creates curiosity in under 12 words. Last scene gives a payoff or a loop back to the hook.
 - Short spoken sentences. No filler, no "in this video". No clickbait that SOURCE cannot support.
-- Each scene gets a "visual_query": 2-4 English words for stock footage/photo search (concrete, filmable).
-- EVERY scene gets "illustration_prompts": 2 or 3 English sentences, each a DIFFERENT symbolic stylised illustration of that scene's
-  idea (objects, shapes, scenery such as an empty shelf, a falling arrow, a cracked mirror, a locked door, a crowd of empty chairs),
-  so the scene can change picture every ~2 seconds. Never name a person, company or product in them, no text, no letters or digits,
-  no logos, no documents, no faces, no human figures. Scenes whose idea cannot be filmed or photographed (a decision, a mistake, a
-  feeling, a trend) are ABSTRACT: set "abstract": true; every other scene gets "abstract": false and is covered by real photos plus
-  these illustrations.
-- Pace: the narration is read at about 160 words per minute; keep sentences short and concrete so a new picture fits every ~2 seconds.
+- Every scene has a "scene_type", chosen for what the scene says. Most scenes are MOTION GRAPHICS (free, drawn by the renderer from
+  your "graphic" data); real photos and AI drawings are the exception:
+  * "counter": one key number counting up from 0. "graphic": {{"type":"counter","value":1.75,"decimals":2,"prefix":"","suffix":"milyar dolar","label":"short caption"}}
+  * "bars": 2-5 values compared. {{"type":"bars","title":"...","unit":"","items":[{{"label":"...","value":123}}]}}
+  * "timeline": 2-4 dated events appearing in order. {{"type":"timeline","events":[{{"when":"Nisan 2020","text":"short event"}}]}}
+  * "kinetic": 2-4 punchy key phrases (1-4 words) flying in one by one. {{"type":"kinetic","words":["1,75 milyar dolar","8 ay","bitti"]}}
+  * "versus": two sides compared (expectation vs reality, before vs after). {{"type":"versus","title":"...","left":{{"title":"...","points":["..","."]}},"right":{{"title":"...","points":["..",".."]}}}}
+  * "chart": something rising or falling. {{"type":"chart","direction":"up" or "down","title":"...","start_label":"...","end_label":"...","value_text":"-88%"}}
+  * "photo": real photos for something concrete and filmable (a place, a product, a person with a Wikipedia article); give a "visual_query".
+  * "illustration": a symbolic AI drawing, ONLY for at most {max_illus} emphasis scenes in the whole video (the peak, the final lesson);
+    give 1 or 2 "illustration_prompts" (English, symbolic objects/scenery: an empty shelf, a falling arrow, a locked door; never a person,
+    company, product name, text, digits, logo, document, face or human figure).
+  Rules: use at least 3 different graphic types per video and never the same type in two scenes in a row; scene 1 is usually a
+  "counter" or "kinetic" with the hook number. All text and every number inside "graphic" must come from SOURCE (same rule as the
+  narration) and must be short (fits a phone screen: labels under 28 characters). A graphic scene needs no visual_query; a
+  photo scene needs "visual_query" (2-4 English words); an illustration scene needs "illustration_prompts".
+- Pace: the narration is read at about {wpm} words per minute; keep sentences short and concrete.
 - "people": the full names of every real person the narration names or clearly refers to (founders, executives, celebrities), else [].
-  For a scene with people, "illustration_prompts" are REQUIRED (symbolic scenes without any person) because search photos of people
-  are never used; the only photos allowed there are the ones from that person's own Wikipedia article.
+  Photos of people are used only from that person's own Wikipedia article; never write a person into an illustration prompt.
 - If SOURCE is about a real person's tragedy or crime, stay factual and respectful.
 {fix}
 SOURCE ({grounding['title']}):
@@ -253,11 +265,60 @@ OPEN_LOOPS: list the main question you open, as {{"question": "...", "opens": <s
 LOOP_LINE: the final sentence of the video: complete, with its lesson, echoing the first sentence's wording.
 
 Return ONLY JSON: {{"titles": ["..."], "open_loops": [{{"question": "...", "opens": 1, "closes": 6}}], "loop_line": "...", "hook_overlay": "<max 6 words, {lang}>", "thumbnail_text": "...",
-"scenes": [{{"narration": "...", "visual_query": "...", "abstract": false, "illustration_prompts": ["...", "..."], "people": []}}], "tags": ["..."], "description": "..."}}"""
+"scenes": [{{"narration": "...", "scene_type": "counter", "graphic": {{...}}, "people": []}}, {{"narration": "...", "scene_type": "photo", "visual_query": "...", "people": []}}, {{"narration": "...", "scene_type": "illustration", "illustration_prompts": ["..."], "people": []}}], "tags": ["..."], "description": "..."}}"""
+
+
+def _grounded_value(v: float, source: str) -> bool:
+    """A displayed number is grounded when its significant digits occur in some number of SOURCE (1750000000 <- "1.75 billion")."""
+    d = re.sub(r"\D", "", f"{abs(v):.6g}".split("e")[0]).strip("0")
+    if len(d) < 2:
+        return True
+    return any(d in re.sub(r"\D", "", m).strip("0") for m in NUM.findall(source))
+
+
+def scene_type_problems(scenes: list, source: str, rules: dict) -> list[str]:
+    p: list[str] = []
+    src_digits = _digits(source)
+    kinds = [str(sc.get("scene_type") or "") for sc in scenes]
+    valid = set(graphics.TYPES) | {"photo", "illustration"}
+    for i, (sc, k) in enumerate(zip(scenes, kinds)):
+        if k not in valid:
+            p.append(f"scene {i + 1}: scene_type must be one of {', '.join(sorted(valid))}")
+            continue
+        if k == "illustration" and not scene_illustrations(sc):
+            p.append(f"scene {i + 1}: an illustration scene needs illustration_prompts")
+        if k in graphics.TYPES:
+            spec = sc.get("graphic")
+            bad = graphics.spec_problems(spec)
+            if bad:
+                p.append(f"scene {i + 1}: {bad[0]}")
+                continue
+            if spec["type"] != k:
+                p.append(f'scene {i + 1}: graphic.type "{spec["type"]}" does not match scene_type "{k}"')
+            for t in graphics.spec_texts(spec):
+                if len(t) > 40:
+                    p.append(f"scene {i + 1}: graphic text too long ({len(t)} chars): {t[:30]}...")
+            for d in graphics.spec_numbers(spec):
+                if len(d) >= 2 and d not in src_digits:
+                    p.append(f"scene {i + 1}: graphic number {d} not in SOURCE")
+            for v in graphics.spec_values(spec):
+                if not _grounded_value(v, source):
+                    p.append(f"scene {i + 1}: graphic value {v:g} not in SOURCE")
+    if kinds.count("illustration") > int(rules.get("max_illustration", 3)):
+        p.append(f'at most {rules.get("max_illustration", 3)} illustration scenes (found {kinds.count("illustration")})')
+    gk = [k for k in kinds if k in graphics.TYPES]
+    if len(set(gk)) < int(rules.get("min_graphic_types", 3)):
+        p.append(f'use at least {rules.get("min_graphic_types", 3)} different motion-graphic scene types (found {len(set(gk))})')
+    for a, b in zip(kinds, kinds[1:]):
+        if a == b and a in graphics.TYPES:
+            p.append(f'two "{a}" scenes in a row')
+            break
+    return p
 
 
 def validate(s: dict, grounding_text: str, words_target: int, subject: str = "", grounding_title: str | None = None,
-             limits: tuple[int, int] | None = None) -> list[str]:
+             limits: tuple[int, int] | None = None, types: dict | None = None) -> list[str]:
+    """types (None = legacy scripts without scene types): {"max_illustration": 3, "min_graphic_types": 3} switches on the scene-type rules."""
     p = []
     scenes = s.get("scenes")
     if not isinstance(scenes, list) or not 4 <= len(scenes) <= 10:
@@ -266,7 +327,9 @@ def validate(s: dict, grounding_text: str, words_target: int, subject: str = "",
     src_digits = _digits(grounding_text)
     for i, sc in enumerate(scenes):
         n = str(sc.get("narration", "")).strip()
-        if not n or not str(sc.get("visual_query", "")).strip():
+        kind = str(sc.get("scene_type") or "photo")
+        needs_query = kind == "photo"
+        if not n or (needs_query and not str(sc.get("visual_query", "")).strip()):
             p.append(f"scene {i + 1} missing narration/visual_query")
             continue
         w = len(n.split())
@@ -278,6 +341,8 @@ def validate(s: dict, grounding_text: str, words_target: int, subject: str = "",
         for d in _digits(n):
             if len(d) >= 2 and d not in src_digits:
                 p.append(f"scene {i + 1}: number {d} not in SOURCE")
+    if types is not None:
+        p += scene_type_problems(scenes, grounding_text, types)
     if limits:
         if not limits[0] <= total <= limits[1]:
             p.append(f"total {total} words, the video must be {limits[0]}-{limits[1]} words (about {words_target})")
@@ -313,7 +378,10 @@ def generate(ch: dict, brief: dict, subject: str, grounding: dict, post=llm.http
         except Exception as e:
             problems = [f"invalid JSON ({e})"]
             continue
-        problems = validate(s, grounding["text"], words, subject, grounding["title"], lim)
+        q_ = ch.get("quality") or {}
+        rules = {"max_illustration": q_.get("max_illustration_scenes", 3), "min_graphic_types": q_.get("min_graphic_types", 3)} \
+            if q_.get("scene_types", True) else None
+        problems = validate(s, grounding["text"], words, subject, grounding["title"], lim, rules)
         if not problems:
             floor = retention.MIN_TOTAL - (10 if attempt == tries - 1 else 0)   # last try: accept a slightly weaker script
             problems = retention.problems(s, ch["lang"], floor)

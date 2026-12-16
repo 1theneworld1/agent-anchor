@@ -28,9 +28,20 @@ REAL = [
 ]
 
 
+SCENE_TYPES = [
+    {"scene_type": "kinetic", "graphic": {"type": "kinetic", "words": ["Tek karar", "Büyük hata"]}},
+    {"scene_type": "photo"},
+    {"scene_type": "chart", "graphic": {"type": "chart", "direction": "down", "title": "Müşteri", "start_label": "Önce", "end_label": "Sonra"}},
+    {"scene_type": "photo"},
+    {"scene_type": "versus", "graphic": {"type": "versus", "title": "Beklenti", "left": {"title": "Plan", "points": ["Büyüme"]},
+                                          "right": {"title": "Gerçek", "points": ["Kayıp"]}}},
+    {"scene_type": "illustration", "illustration_prompts": ["An empty shelf in a dim room"]},
+]
+
+
 def good_script(n_scenes=6, words=14):
     if words == 14:
-        scenes = [{"narration": t, "visual_query": "empty store"} for t in REAL]
+        scenes = [{"narration": t, "visual_query": "empty store", **extra} for t, extra in zip(REAL, SCENE_TYPES)]
     else:
         body = " ".join(["kelime"] * (words - 4))
         scenes = [{"narration": f"Marka 1998 yılında kuruldu {body}.", "visual_query": "empty store"}] * n_scenes

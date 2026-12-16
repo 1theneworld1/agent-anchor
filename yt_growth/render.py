@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from . import captions, tts
+from . import captions, graphics, tts
 
 W, H, FPS = 1080, 1920, 30
 
@@ -68,9 +68,12 @@ DIRECTIONS = [("in", 0.5, 0.5), ("in", 0.15, 0.3), ("out", 0.5, 0.5), ("in", 0.8
               ("in", 0.8, 0.25), ("in", 0.5, 0.9)]
 
 
-def scene_clip(a: dict, idx: int, dur: float, workdir: Path, grade: str, theme: dict | None = None, parallax: bool = True) -> Path:
+def scene_clip(a: dict, idx: int, dur: float, workdir: Path, grade: str, theme: dict | None = None, parallax: bool = True,
+               t0: float = 0.0, scene_dur: float | None = None) -> Path:
     out = workdir / f"beat_{idx:03d}.mp4"
     frames = max(2, int(round(dur * FPS)))
+    if a["kind"] == "graphic":           # a slice of the scene-long animation, so the motion continues across the cuts
+        return graphics.clip(a["spec"], t0, dur, scene_dur or dur, workdir, out.name, theme or {}, grade)
     if a["kind"] == "motion":
         return motion_clip(theme, a["seed"], dur, workdir, out.name, grade)
     if a["kind"] == "video":
@@ -219,7 +222,7 @@ def render(scenes: list[dict], theme: dict, tts_cfg: dict, workdir: Path, out: P
     workdir.mkdir(parents=True, exist_ok=True)
     grade = "eq=contrast=1.08:saturation=1.05:brightness=-0.03,vignette=PI/4.5"
     max_cut = float((quality or {}).get("max_sec_per_cut", 2.6))
-    clips, wavs, words, t, k, cuts, shots = [], [], [], 0.0, 0, [], []
+    clips, wavs, words, t, k, cuts, shots, quiet = [], [], [], 0.0, 0, [], [], []
     for i, sc in enumerate(scenes):
         wav = workdir / f"voice_{i:02d}.wav"
         pad = 0.0 if i == len(scenes) - 1 else 0.08            # no dead air at the end: the loop restarts instantly
@@ -227,9 +230,13 @@ def render(scenes: list[dict], theme: dict, tts_cfg: dict, workdir: Path, out: P
         words += tts.word_timings(sc["text"], t, dur, pad)
         beats, bdurs = plan_beats(sc["text"], dur, max_cut)
         pool = sc.get("assets") or [sc["asset"]]
+        if all(a["kind"] == "graphic" for a in pool):
+            quiet.append((t, t + dur))
+        at = 0.0
         for b, bd in zip(beats, bdurs):
             a = pool[k % len(pool)]
-            clips.append(scene_clip(a, k, bd, workdir, grade, theme))
+            clips.append(scene_clip(a, k, bd, workdir, grade, theme, t0=at, scene_dur=dur))
+            at += bd
             shots.append((bd, a["kind"]))
             k += 1
         wavs.append(wav)
@@ -242,7 +249,7 @@ def render(scenes: list[dict], theme: dict, tts_cfg: dict, workdir: Path, out: P
     ffmpeg(["-f", "concat", "-safe", "0", "-i", "clips.txt", "-c", "copy", "video_raw.mp4"], workdir)
     ffmpeg(["-f", "concat", "-safe", "0", "-i", "voice.txt", "-c", "copy", "voice.wav"], workdir)
     brand_overlay(theme, workdir / "brand.png")
-    (workdir / "subs.ass").write_text(captions.build(words, theme, hook=hook), encoding="utf-8")
+    (workdir / "subs.ass").write_text(captions.build(words, theme, hook=hook, quiet=quiet), encoding="utf-8")
     # Windows: absolute paths (drive colon, non-ASCII user names) break libass/filtergraph escaping;
     # copy fonts next to subs.ass and use a relative dir (ffmpeg runs with cwd=workdir).
     shutil.copytree(fonts_dir(theme), workdir / "fonts", dirs_exist_ok=True)

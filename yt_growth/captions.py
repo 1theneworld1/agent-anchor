@@ -25,7 +25,8 @@ def _esc(w: str) -> str:
 
 
 def build(words: list[tuple[str, float, float]], theme: dict, hook: str | None = None,
-          hook_secs: float = 2.4, chunk: int = 3, margin_v: int = 600) -> str:
+          hook_secs: float = 2.4, chunk: int = 3, margin_v: int = 600,
+          quiet: list[tuple[float, float]] | None = None) -> str:
     font, accent = theme["font"], _ass_color(theme["accent"])
     white, black = _ass_color("#FFFFFF"), _ass_color("#000000")
     out = [
@@ -41,7 +42,9 @@ def build(words: list[tuple[str, float, float]], theme: dict, hook: str | None =
     if hook:
         text = _esc(hook.strip())
         out.append(f"Dialogue: 1,{_t(0.0)},{_t(hook_secs)},Hook,,0,0,0,,{{\\fad(180,260)\\1c{accent}}}{text}")
-    for w, s0, _e in words:                       # numbers pop in big the moment they are spoken
+    for w, s0, _e in words:                       # numbers pop in big the moment they are spoken (not over a motion graphic: it shows them)
+        if any(a <= s0 < b for a, b in (quiet or [])):
+            continue
         m = re.search(r"\d[\d.,%]*\d%?|\d", w)
         if m and len(re.sub(r"\D", "", m.group())) >= 2:
             out.append(f"Dialogue: 2,{_t(s0)},{_t(s0 + 1.7)},Stat,,0,0,0,,"

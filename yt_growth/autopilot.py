@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import analytics, assets, channels, config, critic, db, hooks, imagegen, llm, metadata, planner, render, research, script, thumbnail, upload
+from . import graphics, analytics, assets, channels, config, critic, db, hooks, imagegen, llm, metadata, planner, render, research, script, thumbnail, upload
 
 MIN_SEC, MAX_SEC = 12.0, 179.0
 _upload_mod = upload  # Deps has a field named `upload`, which shadows the module inside the class body
@@ -125,7 +125,7 @@ def plan_fix(problems: list[str], report: dict | None, speed: float, q: dict) ->
             wpm = float(report.get("wpm") or 0)
             if wpm <= 0:
                 return None
-            fix["speed"] = round(min(max(speed * q["target_wpm"] / wpm, 1.0), q.get("max_tts_speed", 1.55)), 3)
+            fix["speed"] = round(min(max(speed * q["target_wpm"] / wpm, q.get("min_tts_speed", 1.0)), q.get("max_tts_speed", 1.55)), 3)
         elif p.startswith("plain background"):
             fix["reuse"] = True
         else:
@@ -201,7 +201,8 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
         return {"source": a["source"], "kind": a["kind"], "credit": a["credit"], "url": a["url"], "synthetic": bool(a.get("synthetic")),
                 **({"ai_check": a["ai_check"]} if a.get("ai_check") else {}),
                 **({"prompt": a["prompt"], "model": a["model"]} if a.get("synthetic") else {}),
-                **({"reused_from_scene": a["reused_from_scene"]} if a.get("reused_from_scene") else {})}
+                **({"reused_from_scene": a["reused_from_scene"]} if a.get("reused_from_scene") else {}),
+                **({"graphic": a["graphic"], "spec": a["spec"]} if a.get("graphic") else {})}
 
     def reuse_visuals() -> int:
         """Plain-scene fix with ZERO new images: every motion-background shot is swapped for a picture already made for another
@@ -213,7 +214,7 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
                 continue
             order = sorted((j for j in range(len(sc_list)) if j != i), key=lambda j: (abs(j - i), j))
             donors = [dict(a, reused_from_scene=j + 1) for j in order for a in sc_list[j]["assets"]
-                      if a["kind"] != "motion" and (a.get("synthetic") or not vis[j]["people"])]
+                      if a["kind"] not in ("motion", "graphic") and (a.get("synthetic") or not vis[j]["people"])]
             if not donors:
                 continue
             have = {str(a.get("path")) for a in scn["assets"] if a["kind"] != "motion"}
@@ -239,16 +240,27 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
         for i, s in enumerate(sc["scenes"]):
             text = s["narration"].strip()
             who = script.scene_people(s, subject)
-            igc = {**imagegen.DEFAULTS, **(ch["assets"].get("image_gen") or {})}
-            est = max(len(text.split()) / (q["target_wpm"] / 60), 1.2)
-            n_beats = len(render.plan_beats(text, est, q["max_sec_per_cut"])[0])
-            pool = assets.pick_many(s["visual_query"], ch["theme"], ch["assets"], cache,
-                                    int(brief["id"][2:]) * 10 + i, n_beats, deps.http_get, article,
-                                    subject=subject, abstract=bool(s.get("abstract")), gen_prompts=script.scene_illustrations(s),
-                                    gen=gen, seen=seen, people=who, scene_text=text, fill="reuse",
-                                    illus=int(igc["per_scene"]) + (1 if i in (0, len(sc["scenes"]) - 1) else 0), illus_max=int(igc["per_scene_max"]),
-                                    person_pool=[a for n_ in who for a in person_photos(n_)] if who else None)
-            visuals.append({"people": who, "assets": [asset_rec(a) for a in pool]})
+            kind = str(s.get("scene_type") or "legacy")
+            if kind in graphics.TYPES:                   # motion graphic: drawn by the renderer, no image, no cost
+                pool = [{"path": None, "kind": "graphic", "spec": s["graphic"], "source": "motion graphic", "credit": "", "url": "",
+                         "graphic": kind}]
+            else:
+                igc = {**imagegen.DEFAULTS, **(ch["assets"].get("image_gen") or {})}
+                est = max(len(text.split()) / (q["target_wpm"] / 60), 1.2)
+                n_beats = len(render.plan_beats(text, est, q["max_sec_per_cut"])[0])
+                if kind == "illustration":               # emphasis scene: drawings only here (the per-video cap bounds the total)
+                    illus, prompts = int(igc["per_scene"]), script.scene_illustrations(s)
+                elif kind == "photo":
+                    illus, prompts = 0, []
+                else:                                     # legacy scripts without scene types
+                    illus, prompts = int(igc["per_scene"]) + (1 if i in (0, len(sc["scenes"]) - 1) else 0), script.scene_illustrations(s)
+                pool = assets.pick_many(s.get("visual_query") or "abstract", ch["theme"], ch["assets"], cache,
+                                        int(brief["id"][2:]) * 10 + i, n_beats, deps.http_get, article,
+                                        subject=subject, abstract=bool(s.get("abstract")) or kind == "illustration", gen_prompts=prompts,
+                                        gen=gen, seen=seen, people=who, scene_text=text, fill="reuse",
+                                        illus=illus, illus_max=int(igc["per_scene_max"]),
+                                        person_pool=[a for n_ in who for a in person_photos(n_)] if who else None)
+            visuals.append({"people": who, "scene_type": kind, "assets": [asset_rec(a) for a in pool]})
             scenes.append({"text": text, "assets": pool})
             for a in pool:
                 if a["credit"] and a["credit"] not in credits:
@@ -256,7 +268,7 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
         built.clear()
         built.update(scenes=scenes, credits=credits, visuals=visuals)
         if gen.day_limit_hit():
-            bare = [i + 1 for i, scn in enumerate(scenes) if not any(a["kind"] != "motion" for a in scn["assets"])]
+            bare = [i + 1 for i, scn in enumerate(scenes) if not any(a["kind"] != "motion" for a in scn["assets"])]   # graphics count as pictures
             if bare:
                 raise PausedForLimit(f"daily image limit reached ({gen.used_today()}/{gen.cfg['max_per_day']}) and scene(s) {bare} have no "
                                      f"picture even from the cache: stopped, continue tomorrow (yarın devam)")

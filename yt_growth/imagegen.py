@@ -29,7 +29,7 @@ ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions"
 VISION_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 API_REVISION = "2026-05-20"
 DEFAULTS = {"enabled": True, "model": "gemini-3.1-flash-lite-image", "image_size": "1K", "aspect_ratio": "9:16",
-            "max_per_video": 16, "max_per_day": 48, "max_usd_per_video": 0.55, "per_scene": 2, "per_scene_max": 3,
+            "max_per_video": 4, "max_per_day": 48, "max_usd_per_video": 0.55, "per_scene": 2, "per_scene_max": 2,
             "max_wait_sec": 60, "key_env": "GEMINI_API_KEY", "check_images": True, "vision_model": "gemini-flash-latest", "max_checks_per_video": 20, "max_checks_per_day": 200}
 CREDIT = "AI-generated illustration (Google Gemini, SynthID watermarked)"
 IMAGE_USD = {"gemini-3.1-flash-lite-image": 0.0336}    # per 1K image, from the pricing page (see README note: verify before relying on it)

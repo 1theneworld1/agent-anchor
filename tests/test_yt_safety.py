@@ -244,8 +244,8 @@ class PersonPolicyTests(GenFixture):
 class AutopilotSafetyTests(unittest.TestCase):
     def run_tick(self, urls):
         s = good_script()
-        s["scenes"][1].update(people=["Steve Jobs"], visual_query="jobs xerox visit",
-                              illustration_prompt="A glowing computer mouse trapped inside a golden cage")
+        s["scenes"][1].update(people=["Steve Jobs"], visual_query="jobs xerox visit", scene_type="illustration",
+                              illustration_prompts=["A glowing computer mouse trapped inside a golden cage"])
         base = AutopilotTests().deps([])
         orig_get = base.http_get
 
