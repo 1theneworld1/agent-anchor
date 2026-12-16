@@ -20,7 +20,7 @@ SOURCE = ("Acme Corp was founded in 1998 and became a household name. " * 4 +
 def good_script(n_scenes=6, words=14):
     body = " ".join(["kelime"] * (words - 4))
     scenes = [{"narration": f"Marka 1998 yılında kuruldu {body}.", "visual_query": "empty store"}] * n_scenes
-    return {"title": "Marka nasıl battı", "hook_overlay": "MARKA NASIL BİTTİ", "scenes": scenes,
+    return {"titles": ["Acme Corp neden battı? Fiyat hatası", "Acme Corp: 2004 kararı"], "thumbnail_text": "Fiyat hatası", "hook_overlay": "MARKA NASIL BİTTİ", "scenes": scenes,
             "tags": ["marka"], "description": "Kısa bir vaka analizi."}
 
 
@@ -229,7 +229,8 @@ class AutopilotTests(unittest.TestCase):
             uploads.append(meta); return f"V{len(uploads)}"
         return autopilot.Deps(http_get=fake_get, llm_post=fake_post, token=lambda s: "tok", upload=fake_upload,
                               fetch_metrics=lambda *a: {"views": 1000.0, "avg_view_pct": 70.0},
-                              render=render or fake_render)
+                              render=render or fake_render, media_checks=False,
+                              set_thumbnail=lambda *a: True)
 
     NOW = dt.datetime(2026, 3, 1, 6, 0)
 
@@ -325,3 +326,66 @@ class RealRenderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+from yt_growth import metadata, thumbnail  # noqa: E402
+
+
+class MetadataTests(unittest.TestCase):
+    def test_title_scoring_prefers_honest_searchable(self):
+        good = "Acme Corp neden battı? Fiyat hatası"
+        bad = "ŞOK!! İNANILMAZ GERÇEK BUNU GÖRÜNCE"
+        self.assertGreater(metadata.score_title(good, "Acme Corp", "tr", SOURCE), metadata.score_title(bad, "Acme Corp", "tr", SOURCE))
+
+    def test_unsupported_number_in_title_is_rejected(self):
+        t = "Acme Corp 87 milyon dolar kaybetti"
+        self.assertLess(metadata.score_title(t, "Acme Corp", "tr", SOURCE), 0)
+        pick = metadata.choose_title({"titles": [t, "Acme Corp neden battı? Fiyat hatası"]}, "Acme Corp", "tr", SOURCE)
+        self.assertNotIn("87", pick)
+
+    def test_description_leads_with_keyword_and_credits(self):
+        d = metadata.build_description({"description": "Fiyat kararı markayı bitirdi."}, "tr", "Acme Corp",
+                                       {"title": "Acme Corp", "url": "http://w", "credit": "Source: Wikipedia (CC BY-SA 4.0)"},
+                                       ["Photo by X on Pexels"], ["marka batışı", "fiyat stratejisi", "x"])
+        self.assertTrue(d.startswith("Acme Corp:"))
+        self.assertIn("Wikipedia", d)
+        self.assertIn("sentetik", d)
+        self.assertTrue(d.rstrip().endswith("#Shorts"))
+        self.assertEqual(d.count("#"), 3)
+
+    def test_tags_respect_limit(self):
+        tags = metadata.clean_tags(["a" * 200, "b" * 200, "c" * 200, "a" * 200])
+        self.assertLessEqual(sum(len(t) + 1 for t in tags), 450)
+        self.assertEqual(len(set(t.lower() for t in tags)), len(tags))
+
+    def test_turkish_uppercase(self):
+        self.assertEqual(captions.upper("ikiye ışık", "tr"), "İKİYE IŞIK")
+        self.assertEqual(captions.upper("ikiye", "en"), "IKIYE")
+
+    def test_numbers_pop_in_captions(self):
+        words = [("2004", 1.0, 1.5), ("yılında", 1.5, 2.0), ("3", 2.0, 2.2)]
+        ass = captions.build(words, dict(channels.THEME_DEFAULT, lang="tr"))
+        self.assertEqual(ass.count(",Stat,,"), 2)      # 2004 = number + underline bar; single digit "3" gets none
+        self.assertIn("\\t(0,170", ass)
+
+
+@unittest.skipUnless(subprocess.run(["which", "ffmpeg"], capture_output=True).returncode == 0, "ffmpeg missing")
+class FullPipelineRealMediaTests(unittest.TestCase):
+    def test_tick_with_real_render_audio_checks_thumbnail(self):
+        tmp, root = make_root(subjects={"pricing mistakes": ["Acme Corp", "A2"], "rebrands": ["Acme Corp", "B2"]})
+        self.addCleanup(tmp.cleanup)
+        ups, thumbs = [], []
+        d = autopilot.Deps(http_get=fake_get, llm_post=fake_post, token=lambda s: "t",
+                           upload=lambda v, m, t: (ups.append(m), "VID")[1],
+                           set_thumbnail=lambda vid, img, tok: (thumbs.append(img), True)[1])
+        log = autopilot.tick(root, dt.datetime(2026, 3, 1, 6, 0), d, live=True, seed=1)
+        self.assertTrue(ups, log)
+        self.assertEqual(len(thumbs), len(ups))
+        from PIL import Image
+        im = Image.open(thumbs[0])
+        self.assertEqual(im.size, (1280, 720))
+        self.assertLess(thumbs[0].stat().st_size, 2_000_000)
+        self.assertEqual(ups[0]["snippet"]["defaultLanguage"], "tr")
+        self.assertEqual(ups[0]["snippet"]["title"], "Acme Corp neden battı? Fiyat hatası")
+        video = list((root / "brand-autopsy" / "videos").glob("*/final.mp4"))[0]
+        self.assertEqual(autopilot.media_problems(video), [])

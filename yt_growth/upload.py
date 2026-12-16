@@ -109,12 +109,22 @@ def _req(method: str, url: str, headers: dict, body: bytes | None = None, timeou
 
 
 def metadata(title: str, description: str, tags: list[str], category: str, publish_at_utc: str | None,
-             synthetic: bool) -> dict:
+             synthetic: bool, lang: str | None = None) -> dict:
     status = {"privacyStatus": "private", "selfDeclaredMadeForKids": False, "containsSyntheticMedia": bool(synthetic)}
     if publish_at_utc:
         status["publishAt"] = publish_at_utc
-    return {"snippet": {"title": title[:100], "description": description[:4900], "tags": tags[:15],
-                        "categoryId": category}, "status": status}
+    snippet = {"title": title[:100], "description": description[:4900], "tags": tags[:15], "categoryId": category}
+    if lang:
+        snippet.update(defaultLanguage=lang, defaultAudioLanguage=lang)
+    return {"snippet": snippet, "status": status}
+
+
+def set_thumbnail(video_id: str, image: Path, token: str, base: str = "https://www.googleapis.com") -> bool:
+    """Needs a channel verified for custom thumbnails; returns False instead of failing the whole upload."""
+    st, _, _ = _req("POST", f"{base}/upload/youtube/v3/thumbnails/set?videoId={video_id}&uploadType=media",
+                    {"Authorization": f"Bearer {token}", "Content-Type": "image/jpeg",
+                     "Content-Length": str(image.stat().st_size)}, image.read_bytes())
+    return st == 200
 
 
 def upload(video: Path, meta: dict, token: str, base: str = "https://www.googleapis.com",

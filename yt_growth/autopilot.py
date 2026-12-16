@@ -9,9 +9,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import analytics, assets, channels, config, db, hooks, llm, planner, render, research, script, upload
+from . import analytics, assets, channels, config, db, hooks, llm, metadata, planner, render, research, script, thumbnail, upload
 
 MIN_SEC, MAX_SEC = 12.0, 179.0
+_upload_mod = upload  # Deps has a field named `upload`, which shadows the module inside the class body
 
 
 @dataclass
@@ -23,6 +24,8 @@ class Deps:
     upload: Callable = upload.upload
     fetch_metrics: Callable = analytics.fetch
     render: Callable = render.render
+    set_thumbnail: Callable = _upload_mod.set_thumbnail
+    media_checks: bool = True
     extra: dict = field(default_factory=dict)
 
 
@@ -47,6 +50,22 @@ def pick_subject(ch, cfg, store, area, deps) -> tuple[str, dict] | None:
         if g:
             return subj, g
     return None
+
+
+def media_problems(path: Path) -> list[str]:
+    """Measure the real file: loudness near -14 LUFS, no dead air."""
+    import re, subprocess
+    r = subprocess.run(["ffmpeg", "-nostats", "-i", str(path), "-af", "ebur128=peak=true,silencedetect=n=-45dB:d=1.5",
+                        "-f", "null", "-"], capture_output=True, text=True)
+    p = []
+    m = re.findall(r"I:\s+(-?\d+\.\d+) LUFS", r.stderr)
+    if not m:
+        return ["could not measure loudness"]
+    if not -16.5 <= float(m[-1]) <= -12.0:
+        p.append(f"loudness {m[-1]} LUFS outside -16.5..-12")
+    for d in re.findall(r"silence_duration: (\d+\.\d+)", r.stderr):
+        p.append(f"{float(d):.1f}s of dead air")
+    return p
 
 
 def gate(duration: float, sc: dict, grounding: dict) -> list[str]:
@@ -77,15 +96,25 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
                 credits.append(a["credit"])
     music = assets.music_track(ch["assets"].get("music_dir", ""), random.Random(brief["id"]))
     out = vdir / "final.mp4"
-    res = deps.render(scenes, ch["theme"], ch["tts"], vdir / "work", out, hook=sc.get("hook_overlay"), music=music)
+    theme = {**ch["theme"], "lang": ch["lang"]}
+    res = deps.render(scenes, theme, ch["tts"], vdir / "work", out, hook=sc.get("hook_overlay"), music=music)
     problems = gate(res["duration"], sc, grounding)
+    if deps.media_checks:
+        problems += media_problems(out)
+    title = metadata.choose_title(sc, subject, ch["lang"], grounding["text"])
+    if metadata.score_title(title, subject, ch["lang"], grounding["text"]) < 1:
+        problems.append(f'weak title "{title}"')
     if problems:
         raise RuntimeError("quality gate: " + "; ".join(problems))
-    desc = "\n\n".join([sc.get("description", "").strip(), grounding["credit"] + f" - {grounding['url']}",
-                        *(["Visuals: " + " | ".join(credits)] if credits else []),
-                        "Narration generated with a synthetic voice. #Shorts"])
-    meta = {"title": sc["title"].strip(), "description": desc, "tags": sc.get("tags", []), "subject": subject,
-            "video": str(out), "duration": res["duration"], "source_url": grounding["url"]}
+    tags = metadata.clean_tags(sc.get("tags", []) + [subject])
+    desc = metadata.build_description(sc, ch["lang"], subject, grounding, credits, sc.get("tags", []))
+    thumb = None
+    raw = res.get("raw")
+    if raw and Path(raw).exists():
+        thumb = thumbnail.make(Path(raw), sc.get("thumbnail_text") or sc.get("hook_overlay") or title, theme,
+                               vdir / "thumb_work", vdir / "thumbnail.jpg")
+    meta = {"title": title, "description": desc, "tags": tags, "subject": subject, "video": str(out),
+            "thumbnail": str(thumb) if thumb else None, "duration": res["duration"], "source_url": grounding["url"]}
     shutil.rmtree(vdir / "work", ignore_errors=True)
     return meta
 
@@ -161,8 +190,14 @@ def tick(root: Path, now: dt.datetime, deps: Deps | None = None, live: bool = Fa
                     vid = deps.upload(Path(meta["video"]), upload.metadata(
                         meta["title"], meta["description"], meta["tags"], ch["upload"]["category_id"],
                         _utc(when.isoformat(timespec="seconds"), ch["upload"]["utc_offset_hours"]),
-                        ch["upload"]["synthetic_disclosure"]), deps.token(ch["slug"]))
+                        ch["upload"]["synthetic_disclosure"], ch["lang"]), deps.token(ch["slug"]))
                     store.publish(b["id"], vid, when.isoformat(timespec="seconds"))
+                    if meta.get("thumbnail"):
+                        try:
+                            if not deps.set_thumbnail(vid, Path(meta["thumbnail"]), deps.token(ch["slug"])):
+                                log.append(f'{ch["slug"]}: thumbnail not accepted for {vid} (channel verified for custom thumbnails?)')
+                        except Exception as e:
+                            log.append(f'{ch["slug"]}: thumbnail failed for {vid}: {type(e).__name__}')
                     _count_upload(ws, today)
                     log.append(f'{ch["slug"]}: uploaded {b["id"]} as {vid}, scheduled {when:%Y-%m-%d %H:%M}')
                 except Exception as e:  # one bad video must never stop the other channels

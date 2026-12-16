@@ -7,8 +7,8 @@ from pathlib import Path
 
 from . import config, db, hooks
 
-THEME_DEFAULT = {"accent": "#FF3B30", "bg1": "#0B0F1A", "bg2": "#1D2B4F", "font": "DejaVu Sans",
-                 "fontsdir": "", "brand_tag": ""}
+THEME_DEFAULT = {"accent": "#FF3B30", "bg1": "#0B0F1A", "bg2": "#1D2B4F", "font": "Inter Black",
+                 "fontsdir": "", "font_file": "", "brand_tag": ""}
 CHANNEL_DEFAULTS = {
     "enabled": True, "name": "", "slug": "", "niche": "", "lang": "tr", "topics": [],
     "theme": THEME_DEFAULT,

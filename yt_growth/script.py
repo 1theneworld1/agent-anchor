@@ -37,8 +37,14 @@ HARD RULES
 SOURCE ({grounding['title']}):
 \"\"\"{grounding['text']}\"\"\"
 
-Return ONLY JSON: {{"title": "<max 70 chars, {lang}>", "hook_overlay": "<max 6 words, {lang}>",
-"scenes": [{{"narration": "...", "visual_query": "..."}}], "tags": ["..."], "description": "<2 sentences, {lang}>"}}"""
+TITLES: give 5 distinct candidates, 35-60 chars, {lang}. Put the subject's name early (search keyword), create a curiosity gap the video
+really pays off, no ALL CAPS, no "shocking/unbelievable", no number that is not in SOURCE.
+DESCRIPTION: 2 sentences, {lang}; the first sentence must contain the subject's name and say what the viewer learns.
+TAGS: 8-12 search phrases people would type, mix of broad and specific, {lang} and English.
+THUMBNAIL_TEXT: max 4 words, {lang}, the single most intriguing claim.
+
+Return ONLY JSON: {{"titles": ["..."], "hook_overlay": "<max 6 words, {lang}>", "thumbnail_text": "...",
+"scenes": [{{"narration": "...", "visual_query": "..."}}], "tags": ["..."], "description": "..."}}"""
 
 
 def validate(s: dict, grounding_text: str, words_target: int) -> list[str]:
@@ -64,8 +70,13 @@ def validate(s: dict, grounding_text: str, words_target: int) -> list[str]:
                 p.append(f"scene {i + 1}: number {d} not in SOURCE")
     if not 0.65 * words_target <= total <= 1.4 * words_target:
         p.append(f"total {total} words, wanted about {words_target}")
-    if not str(s.get("title", "")).strip() or len(s["title"]) > 100:
-        p.append("title missing or >100 chars")
+    titles = [t for t in list(s.get("titles") or []) + ([s["title"]] if s.get("title") else []) if isinstance(t, str) and t.strip()]
+    if not titles or any(len(t) > 100 for t in titles):
+        p.append("titles missing or >100 chars")
+    for t in titles:
+        for d in _digits(t):
+            if len(d) >= 2 and d not in src_digits:
+                p.append(f"title number {d} not in SOURCE")
     return p
 
 

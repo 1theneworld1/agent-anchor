@@ -17,7 +17,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
-UA = "yt-growth/0.1 (personal channel automation)"
+UA = os.environ.get("YTGROWTH_USER_AGENT", "yt-growth/0.1 (personal channel automation; set YTGROWTH_USER_AGENT with your contact)")
 OK_LICENSES = re.compile(r"^(cc0|public domain|pd|cc[- ]by(?:[- ]sa)?(?:[- ][\d.]+)?)", re.I)
 
 

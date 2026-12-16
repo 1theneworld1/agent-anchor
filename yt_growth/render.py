@@ -27,9 +27,15 @@ def _rgb(hexs: str):
     return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 
 
+FONT_DIR = Path(__file__).parent / "fonts"
+
+
+def fonts_dir(theme: dict) -> str:
+    return theme.get("fontsdir") or str(FONT_DIR)
+
+
 def _font(theme: dict, size: int):
-    for cand in (theme.get("font_file"), "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                 "C:/Windows/Fonts/arialbd.ttf", "/System/Library/Fonts/Helvetica.ttc"):
+    for cand in (theme.get("font_file"), FONT_DIR / "Inter-Black.otf", "C:/Windows/Fonts/arialbd.ttf"):
         if cand and Path(cand).exists():
             return ImageFont.truetype(cand, size)
     return ImageFont.load_default()
@@ -64,7 +70,7 @@ def scene_clip(a: dict, idx: int, dur: float, workdir: Path, grade: str, theme: 
     if a["kind"] == "video":
         vf = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},{grade},format=yuv420p"
         ffmpeg(["-stream_loop", "-1", "-i", str(a["path"]), "-t", f"{dur:.3f}", "-vf", vf, "-an",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", str(out.name)], workdir)
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", str(out.name)], workdir)
     else:
         img = Image.open(a["path"]).convert("RGB")
         s = max(1296 / img.width, 2304 / img.height)
@@ -77,7 +83,7 @@ def scene_clip(a: dict, idx: int, dur: float, workdir: Path, grade: str, theme: 
         pan = ("iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)") if idx % 3 else (f"(iw-iw/zoom)*on/{frames}", "ih/2-(ih/zoom/2)")
         vf = (f"zoompan=z={zexpr}:x='{pan[0]}':y='{pan[1]}':d={frames}:s={W}x{H}:fps={FPS},{grade},format=yuv420p")
         ffmpeg(["-i", prep.name, "-vf", vf, "-frames:v", str(frames), "-an", "-c:v", "libx264",
-                "-preset", "veryfast", "-crf", "17", out.name], workdir)
+                "-preset", "veryfast", "-crf", "19", out.name], workdir)
     return out
 
 
@@ -112,21 +118,47 @@ def beat_durations(beats: list[str], total: float, min_dur: float = 1.1) -> list
 
 
 def motion_clip(theme: dict, seed: int, dur: float, workdir: Path, name: str, grade: str) -> Path:
-    """Genuinely animated background (flowing gradient + travelling ripples + grain). No network needed."""
+    """Modern mesh-gradient motion: two soft light sources drifting on Lissajous paths over a deep base,
+    fine grid, film grain. Calm and premium instead of busy. No network, no assets."""
     import random
     rng = random.Random(seed)
     bg1, bg2, ac = _rgb(theme["bg1"]), _rgb(theme["bg2"]), _rgb(theme["accent"])
-    mix = tuple(int(0.55 * a + 0.45 * b) for a, b in zip(ac, bg2))
-    hx = lambda c: "0x%02X%02X%02X" % c
-    kind = rng.choice(["radial", "spiral", "circular", "linear"])
-    cx, cy = rng.uniform(0.25, 0.75), rng.uniform(0.3, 0.7)
-    src = (f"gradients=s=270x480:r={FPS}:d={dur:.3f}:c0={hx(bg2)}:c1={hx(mix)}:c2={hx(bg1)}:nb_colors=3:"
-           f"seed={seed % 9999}:speed=0.06:type={kind}")
-    vf = (f"format=yuv420p,geq=lum='clip(lum(X,Y)+30*sin(hypot(X-W*{cx:.2f},Y-H*{cy:.2f})/9-T*3.4),0,255)':cb='cb(X,Y)':cr='cr(X,Y)',"
-          f"scale={W}:{H}:flags=bicubic,noise=alls=7:allf=t,{grade},format=yuv420p")
+    ph = [rng.uniform(0, 6.28) for _ in range(4)]
+    f1, f2 = rng.uniform(0.35, 0.6), rng.uniform(0.25, 0.5)
+    def chan(i):
+        base = f"{bg1[i]}+({bg2[i]}-{bg1[i]})*Y/H"
+        g1 = f"{ac[i] * 0.9:.0f}*exp(-((X-W*(0.5+0.32*sin(T*{f1:.2f}+{ph[0]:.2f})))^2+(Y-H*(0.38+0.22*sin(T*{f2:.2f}+{ph[1]:.2f})))^2)/(W*W*0.11))"
+        g2 = f"{min(255, bg2[i] * 2.2 + 25):.0f}*exp(-((X-W*(0.5+0.35*cos(T*{f2:.2f}+{ph[2]:.2f})))^2+(Y-H*(0.72+0.18*cos(T*{f1:.2f}+{ph[3]:.2f})))^2)/(W*W*0.16))"
+        return f"clip({base}+{g1}+{g2},0,255)"
+    src = f"color=c=black:s=108x192:r={FPS}:d={dur:.3f},format=gbrp,geq=r='{chan(0)}':g='{chan(1)}':b='{chan(2)}'"
+    vf = (f"scale={W}:{H}:flags=bicubic,format=yuv420p,{grade},format=yuv420p")
     out = workdir / name
     ffmpeg(["-f", "lavfi", "-i", src, "-vf", vf, "-t", f"{dur:.3f}", "-an", "-c:v", "libx264", "-preset", "veryfast",
             "-crf", "17", out.name], workdir)
+    return out
+
+
+VOICE_CHAIN = ("highpass=f=75,acompressor=threshold=0.1:ratio=3:attack=8:release=120:makeup=2,"
+               "equalizer=f=3200:t=q:w=1.2:g=2.5,alimiter=limit=0.92")
+
+
+def make_sfx(cuts: list[float], total: float, workdir: Path) -> Path:
+    """Subtle procedural whoosh into every scene change (no sound assets needed)."""
+    out = workdir / "sfx.wav"
+    if not cuts:
+        ffmpeg(["-f", "lavfi", "-i", f"anullsrc=r=44100:cl=mono", "-t", f"{total:.3f}", str(out.name)], workdir)
+        return out
+    ffmpeg(["-f", "lavfi", "-i", "anoisesrc=d=0.5:c=pink:a=0.6:r=44100",
+            "-af", "highpass=f=250,lowpass=f=7000,afade=t=in:d=0.2,afade=t=out:st=0.2:d=0.3,volume=0.5", "whoosh.wav"], workdir)
+    n = len(cuts)
+    delays = [max(0, int((c - 0.3) * 1000)) for c in cuts]
+    if n == 1:
+        g = f"[0:a]adelay={delays[0]}|{delays[0]},apad=whole_dur={total:.3f}[o]"
+    else:
+        g = (f"[0:a]asplit={n}" + "".join(f"[s{i}]" for i in range(n)) + ";" +
+             "".join(f"[s{i}]adelay={d}|{d}[d{i}];" for i, d in enumerate(delays)) +
+             "".join(f"[d{i}]" for i in range(n)) + f"amix=inputs={n}:normalize=0:dropout_transition=0,apad=whole_dur={total:.3f}[o]")
+    ffmpeg(["-i", "whoosh.wav", "-filter_complex", g, "-map", "[o]", "-t", f"{total:.3f}", "-ar", "44100", "-ac", "1", out.name], workdir)
     return out
 
 
@@ -134,8 +166,8 @@ def render(scenes: list[dict], theme: dict, tts_cfg: dict, workdir: Path, out: P
            hook: str | None = None, music: Path | None = None) -> dict:
     """scenes: [{text, asset:{path,kind}}]. Returns {path, duration, words}."""
     workdir.mkdir(parents=True, exist_ok=True)
-    grade = "eq=contrast=1.07:saturation=1.12:brightness=-0.02,vignette=PI/5"
-    clips, wavs, words, t, k = [], [], [], 0.0, 0
+    grade = "eq=contrast=1.08:saturation=1.05:brightness=-0.03,vignette=PI/4.5"
+    clips, wavs, words, t, k, cuts = [], [], [], 0.0, 0, []
     for i, sc in enumerate(scenes):
         wav = workdir / f"voice_{i:02d}.wav"
         dur = tts.synth(sc["text"], wav, tts_cfg)
@@ -147,25 +179,29 @@ def render(scenes: list[dict], theme: dict, tts_cfg: dict, workdir: Path, out: P
             k += 1
         wavs.append(wav)
         t += dur
+        cuts.append(t)
     total = t
+    sfx = make_sfx(cuts[:-1], total, workdir)
     (workdir / "clips.txt").write_text("".join(f"file '{c.name}'\n" for c in clips))
     (workdir / "voice.txt").write_text("".join(f"file '{w.name}'\n" for w in wavs))
     ffmpeg(["-f", "concat", "-safe", "0", "-i", "clips.txt", "-c", "copy", "video_raw.mp4"], workdir)
     ffmpeg(["-f", "concat", "-safe", "0", "-i", "voice.txt", "-c", "copy", "voice.wav"], workdir)
     brand_overlay(theme, workdir / "brand.png")
     (workdir / "subs.ass").write_text(captions.build(words, theme, hook=hook), encoding="utf-8")
-    fonts = f":fontsdir={theme['fontsdir']}" if theme.get("fontsdir") else ""
+    fonts = ":fontsdir=" + fonts_dir(theme).replace("\\", "/").replace(":", "\\:")
     acc = theme["accent"].lstrip("#")
-    inputs = ["-i", "video_raw.mp4", "-i", "brand.png", "-f", "lavfi", "-i", f"color=c=0x{acc}:s={W}x12:r={FPS}", "-i", "voice.wav"]
+    inputs = ["-i", "video_raw.mp4", "-i", "brand.png", "-f", "lavfi", "-i", f"color=c=0x{acc}:s={W}x12:r={FPS}", "-i", "voice.wav", "-i", sfx.name]
     vgraph = (f"[0:v][1:v]overlay=0:0[a];[a][2:v]overlay=x='-w+w*t/{total:.3f}':y=0:shortest=1[b];"
-              f"[b]ass=subs.ass{fonts}[v]")
+              f"[b]ass=subs.ass{fonts},noise=alls=2:allf=t[v]")
     if music:
         inputs += ["-stream_loop", "-1", "-i", str(music)]
-        agraph = ("[3:a]asplit[va][vs];[4:a]volume=0.5[m];[m][vs]sidechaincompress=threshold=0.04:ratio=10:attack=20:release=400[md];"
-                  "[va][md]amix=inputs=2:weights=1 0.35:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[aud]")
+        agraph = (f"[3:a]{VOICE_CHAIN},asplit=2[vo][vs];[4:a]volume=0.55[sx];[5:a]volume=0.5[m];"
+                  "[m][vs]sidechaincompress=threshold=0.04:ratio=10:attack=20:release=400[md];"
+                  "[vo][sx][md]amix=inputs=3:weights=1 1 0.35:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[aud]")
     else:
-        agraph = "[3:a]loudnorm=I=-14:TP=-1.5:LRA=11[aud]"
+        agraph = (f"[3:a]{VOICE_CHAIN}[vo];[4:a]volume=0.55[sx];"
+                  "[vo][sx]amix=inputs=2:weights=1 1:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[aud]")
     ffmpeg([*inputs, "-filter_complex", f"{vgraph};{agraph}", "-map", "[v]", "-map", "[aud]", "-t", f"{total:.3f}",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
+            "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-maxrate", "10M", "-bufsize", "20M", "-pix_fmt", "yuv420p", "-r", str(FPS),
             "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-movflags", "+faststart", str(out.resolve())], workdir)
-    return {"path": out, "duration": total, "words": words}
+    return {"path": out, "duration": total, "words": words, "raw": workdir / "video_raw.mp4"}
