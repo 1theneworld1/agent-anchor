@@ -61,6 +61,7 @@ class IngestTests(unittest.TestCase):
         tmp, root = make_ws()
         self.addCleanup(tmp.cleanup)
         store = db.Store(root)
+        self.addCleanup(store.close)   # registered after tmp.cleanup, so it runs first (Windows keeps the file locked)
         cfg = config.load(root)
         b = planner.plan_batch(store, cfg, 1, random.Random(1))[0]
         store.publish(b["id"], "VID123", "2026-01-02T10:00:00")
@@ -84,6 +85,7 @@ class GuardTests(unittest.TestCase):
         tmp, root = make_ws(topics="solo")
         self.addCleanup(tmp.cleanup)
         store = db.Store(root)
+        self.addCleanup(store.close)   # registered after tmp.cleanup, so it runs first (Windows keeps the file locked)
         cfg = config.load(root)
         now = dt.datetime(2026, 1, 1, 6, 0)
         briefs = planner.plan_batch(store, cfg, 12, random.Random(3), now)
@@ -102,6 +104,7 @@ class PlannerTests(unittest.TestCase):
         tmp, root = make_ws()
         self.addCleanup(tmp.cleanup)
         store, cfg = db.Store(root), config.load(root)
+        self.addCleanup(store.close)   # registered after tmp.cleanup, so it runs first (Windows keeps the file locked)
         for b in planner.plan_batch(store, cfg, 6, random.Random(5)):
             for slot in b["human_fill"]:
                 self.assertIn("{" + slot + "}", b["hook_text"])
@@ -111,6 +114,7 @@ class PlannerTests(unittest.TestCase):
         tmp, root = make_ws()
         self.addCleanup(tmp.cleanup)
         store, cfg = db.Store(root), config.load(root)
+        self.addCleanup(store.close)   # registered after tmp.cleanup, so it runs first (Windows keeps the file locked)
         briefs = planner.plan_batch(store, cfg, 3, random.Random(5))
         self.assertEqual(sum(b["wildcard"] for b in briefs), 1)
 
@@ -118,6 +122,7 @@ class PlannerTests(unittest.TestCase):
         tmp, root = make_ws()
         self.addCleanup(tmp.cleanup)
         store, cfg = db.Store(root), config.load(root)
+        self.addCleanup(store.close)   # registered after tmp.cleanup, so it runs first (Windows keeps the file locked)
         cfg["writer_cmd"] = ["definitely-not-a-real-binary"]
         b = planner.plan_batch(store, cfg, 1, random.Random(5))[0]
         self.assertTrue(b["hook_text"])
@@ -129,6 +134,7 @@ class HooksTests(unittest.TestCase):
         tmp, root = make_ws()
         self.addCleanup(tmp.cleanup)
         store = db.Store(root)
+        self.addCleanup(store.close)   # registered after tmp.cleanup, so it runs first (Windows keeps the file locked)
         q = store.templates("question")
         stats = {q[0]["id"]: [9.0, 2.0, 5], q[1]["id"]: [8.0, 3.0, 5], q[2]["id"]: [2.0, 9.0, 5]}
         before = len(store.templates("question"))

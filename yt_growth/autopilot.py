@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import analytics, assets, channels, config, db, hooks, llm, metadata, planner, render, research, script, thumbnail, upload
+from . import analytics, assets, channels, config, db, hooks, imagegen, llm, metadata, planner, render, research, script, thumbnail, upload
 
 MIN_SEC, MAX_SEC = 12.0, 179.0
 _upload_mod = upload  # Deps has a field named `upload`, which shadows the module inside the class body
@@ -20,6 +20,7 @@ class Deps:
     """Everything that touches the outside world is injectable (tests use fakes)."""
     http_get: Callable = assets.http_get
     llm_post: Callable = llm.http_post
+    image_post: Callable = imagegen.http_post
     token: Callable[[str], str] = upload.access_token
     upload: Callable = upload.upload
     fetch_metrics: Callable = analytics.fetch
@@ -83,7 +84,14 @@ def gate(duration: float, sc: dict, grounding: dict) -> list[str]:
 
 
 def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
-    picked = pick_subject(ch, cfg, store, brief["arms"]["topic"], deps)
+    if brief.get("subject"):          # a remake of an existing brief keeps its subject
+        try:
+            g = research.wikipedia(brief["subject"], ch["research_lang"], deps.http_get)
+        except Exception:
+            g = None
+        picked = (brief["subject"], g) if g else None
+    else:
+        picked = pick_subject(ch, cfg, store, brief["arms"]["topic"], deps)
     if not picked:
         raise RuntimeError(f'no groundable subject for area "{brief["arms"]["topic"]}"')
     subject, grounding = picked
@@ -106,11 +114,39 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
             article = research.article_images(grounding["title"], ch["research_lang"], cache, deps.http_get)
         except Exception:
             article = []
-    scenes, credits = [], []
+    scenes, credits, visuals = [], [], []
+    th = ch["theme"]
+    gen = imagegen.Generator(ch["assets"].get("image_gen"), cache, ws.parent / "imagegen_usage.json",
+                             palette=f'{th.get("bg1", "#0B0F1A")}, {th.get("bg2", "#2A1020")} and accent {th.get("accent", "#FF3B30")}',
+                             post=deps.image_post)
+    seen: set = set()
+    persons: dict[str, list] = {}
+
+    def person_photos(name: str) -> list[dict]:
+        """Photos from the person's OWN Wikipedia article (verified title); two-word names only, a lone surname is ambiguous."""
+        if name not in persons:
+            persons[name] = []
+            if len(name.split()) >= 2:
+                try:
+                    g = research.wikipedia(name, ch["research_lang"], deps.http_get)
+                    if g:
+                        persons[name] = research.article_images(g["title"], ch["research_lang"], cache, deps.http_get, n=4)
+                except Exception:
+                    pass
+        return list(persons[name])
+
     for i, s in enumerate(sc["scenes"]):
         text = s["narration"].strip()
+        who = script.scene_people(s, subject)
         pool = assets.pick_many(s["visual_query"], ch["theme"], ch["assets"], cache,
-                                int(brief["id"][2:]) * 10 + i, len(render.split_beats(text)), deps.http_get, article)
+                                int(brief["id"][2:]) * 10 + i, len(render.split_beats(text)), deps.http_get, article,
+                                subject=subject, abstract=bool(s.get("abstract")), gen_prompt=str(s.get("illustration_prompt") or ""),
+                                gen=gen, seen=seen, people=who, scene_text=text,
+                                person_pool=[a for n_ in who for a in person_photos(n_)] if who else None)
+        visuals.append({"people": who, "assets": [
+            {"source": a["source"], "kind": a["kind"], "credit": a["credit"], "url": a["url"], "synthetic": bool(a.get("synthetic")),
+             **({"ai_check": a["ai_check"]} if a.get("ai_check") else {}),
+             **({"prompt": a["prompt"], "model": a["model"]} if a.get("synthetic") else {})} for a in pool]})
         scenes.append({"text": text, "assets": pool})
         for a in pool:
             if a["credit"] and a["credit"] not in credits:
@@ -145,7 +181,10 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
     meta = {"title": title, "description": desc, "tags": tags, "subject": subject, "video": str(out),
             "thumbnail": str(thumb) if thumb else None, "duration": res["duration"], "source_url": grounding["url"],
             "retention": sc.get("_retention"), "scene_ends": res.get("scene_ends")}
-    save_script({"status": "produced", "title": title, "description": desc, "tags": tags, "credits": credits,
+    save_script({"status": "produced", "visuals": visuals,
+                 "synthetic_visuals": sum(v["synthetic"] for sc_v in visuals for v in sc_v["assets"]),
+                 "ai_usage": gen.summary(),
+                 "contains_synthetic_media": True, "image_generation_log": gen.log, "title": title, "description": desc, "tags": tags, "credits": credits,
                  "duration": res["duration"], "hook_overlay_on_screen": sc.get("hook_overlay")})
     shutil.rmtree(vdir / "work", ignore_errors=True)
     return meta
@@ -180,6 +219,29 @@ def harvest(ch, store, now: dt.datetime, deps: Deps, log: list[str]):
                     store.add_curve(r["id"], now.isoformat(timespec="seconds"), curve)
             except Exception as e:
                 log.append(f'{ch["slug"]}: retention curve skipped ({type(e).__name__})')
+
+
+def remake(root: Path, slug: str, brief_id: str, deps: Deps | None = None) -> list[str]:
+    """Produce an existing brief again (same subject, fresh script and visuals). Dry run: never uploads."""
+    deps, root = deps or Deps(), Path(root)
+    ch = next((c for c in channels.load_all(root) if c["slug"] == slug), None)
+    if not ch:
+        return [f"unknown channel {slug}"]
+    ws = channels.workspace(root, ch)
+    cfg, store = config.load(ws), db.Store(ws)
+    try:
+        row = store.get_brief(brief_id)
+        if not row:
+            return [f"{slug}: no brief {brief_id}"]
+        try:
+            meta = produce(ch, cfg, store, ws, json.loads(row["brief"]), deps)
+            store.update_brief(brief_id, **{k: meta[k] for k in ("subject", "title", "source_url", "retention", "scene_ends")})
+            store.set_status(brief_id, "produced")
+            return [f'{slug}: REMADE {brief_id} "{meta["title"]}" -> {meta["video"]} (not uploaded)']
+        except Exception as e:
+            return [f"{slug}: FAILED {brief_id}: {type(e).__name__}: {e}"]
+    finally:
+        store.close()
 
 
 def tick(root: Path, now: dt.datetime, deps: Deps | None = None, live: bool = False,

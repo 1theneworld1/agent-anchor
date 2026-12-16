@@ -9,6 +9,55 @@ WORDS_PER_SEC = {"tr": 2.3, "en": 2.6}
 NUM = re.compile(r"\d[\d.,]*")
 
 
+MONTHS = {"ocak", "subat", "mart", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik",
+          "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+          "pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar"}
+_CAPWORD = re.compile(r"^[A-ZÇĞİÖŞÜ][a-zçğıöşüâîû]+$")
+
+
+SENTENCE_OPENERS = {"oysa", "ama", "fakat", "peki", "hatta", "ancak", "yine", "sonra", "dahasi", "cunku", "kisacasi", "iste", "sonucta",
+                    "asil", "bu", "bir", "her", "simdi", "ve", "ayrica", "yani", "ne", "neden", "nasil", "but", "so", "and", "then", "why", "how"}
+
+
+def people_in(text: str, subject: str = "") -> list[str]:
+    """Safety net next to the LLM's own "people" list: runs of two or more capitalised words ("Steve Jobs", "Stacy Spikes")
+    that are not the subject's name, a month or a day; a comma ends a run and a sentence-opening function word ("Oysa", "Ama")
+    is skipped. Single names are left to the LLM. Deliberately over-cautious: a company written as two capitalised words is
+    treated like a person, which only means no search photos for that scene."""
+    subj = {metadata._fold(t) for t in re.findall(r"\w+", subject)}
+    out = []
+    for sentence in re.split(r"(?<=[.!?…])\s+", text):
+        run: list[str] = []
+
+        def flush():
+            if len(run) >= 2 and not all(metadata._fold(r) in subj for r in run):
+                out.append(" ".join(run))
+            run.clear()
+        for i, raw in enumerate(sentence.split()):
+            w = re.sub(r"['’].*$", "", raw).strip(",.;:!?…()\"“”")
+            f = metadata._fold(w)
+            if _CAPWORD.match(w) and f not in MONTHS and not (i == 0 and f in SENTENCE_OPENERS):
+                run.append(w)
+                if raw[-1:] in ",;:":
+                    flush()
+            else:
+                flush()
+        flush()
+    return list(dict.fromkeys(out))
+
+
+def scene_people(scene: dict, subject: str = "") -> list[str]:
+    """Names for one scene: what the LLM listed plus what the heuristic finds (max 3, de-duplicated)."""
+    raw = scene.get("people")
+    listed = [x.strip() for x in raw if isinstance(x, str) and x.strip()] if isinstance(raw, list) else []
+    names = list(dict.fromkeys(listed + people_in(str(scene.get("narration", "")), subject)))
+    keep = []
+    for n in names:                       # "Katzenberg" and "Jeffrey Katzenberg" are the same person: keep the longer
+        if not any(n != m and n.lower() in m.lower() for m in names):
+            keep.append(n)
+    return keep[:3]
+
+
 def target_words(length_bucket: str, lang: str) -> int:
     lo, hi = (int(x) for x in length_bucket.split("-"))
     return int(((lo + hi) / 2) * WORDS_PER_SEC.get(lang, 2.4))
@@ -43,6 +92,13 @@ HARD RULES
 - First scene must open with a hook that creates curiosity in under 12 words. Last scene gives a payoff or a loop back to the hook.
 - Short spoken sentences. No filler, no "in this video". No clickbait that SOURCE cannot support.
 - Each scene gets a "visual_query": 2-4 English words for stock footage/photo search (concrete, filmable).
+- Scenes whose idea cannot be filmed or photographed (a decision, a mistake, a feeling, a trend) are ABSTRACT: set "abstract": true and
+  write "illustration_prompt": one English sentence describing a SYMBOLIC stylised illustration (objects, shapes, scenery such as an
+  empty shelf, a falling arrow, a cracked mirror). Never name a person, company or product in it, no text, no logos, no documents,
+  no faces. Use at most 3 abstract scenes; every other scene gets "abstract": false and is covered by real photos.
+- "people": the full names of every real person the narration names or clearly refers to (founders, executives, celebrities), else [].
+  For a scene with people, "illustration_prompt" is REQUIRED (a symbolic scene without any person) because search photos of people
+  are never used; the only photos allowed there are the ones from that person's own Wikipedia article.
 - If SOURCE is about a real person's tragedy or crime, stay factual and respectful.
 {fix}
 SOURCE ({grounding['title']}):
@@ -60,7 +116,7 @@ OPEN_LOOPS: list the main question you open, as {{"question": "...", "opens": <s
 LOOP_LINE: the final sentence of the video, written to flow back into the first sentence.
 
 Return ONLY JSON: {{"titles": ["..."], "open_loops": [{{"question": "...", "opens": 1, "closes": 6}}], "loop_line": "...", "hook_overlay": "<max 6 words, {lang}>", "thumbnail_text": "...",
-"scenes": [{{"narration": "...", "visual_query": "..."}}], "tags": ["..."], "description": "..."}}"""
+"scenes": [{{"narration": "...", "visual_query": "...", "abstract": false, "illustration_prompt": "", "people": []}}], "tags": ["..."], "description": "..."}}"""
 
 
 def validate(s: dict, grounding_text: str, words_target: int, subject: str = "", grounding_title: str | None = None) -> list[str]:

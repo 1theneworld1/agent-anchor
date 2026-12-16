@@ -206,6 +206,12 @@ def cmd_make(args):
     return 0
 
 
+def cmd_remake(args):
+    """Produce an existing brief again (same subject), never uploads."""
+    print("\n".join(autopilot.remake(Path(args.dir), args.slug, args.brief_id)))
+    return 0
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="ytgrowth", description="Self-improving YouTube Shorts experiment engine")
     p.add_argument("--dir", default=DEFAULT_DIR)
@@ -226,6 +232,7 @@ def build_parser():
     s = sub.add_parser("channels"); s.set_defaults(fn=cmd_channels)
     s = sub.add_parser("auth"); s.add_argument("slug"); s.set_defaults(fn=cmd_auth)
     s = sub.add_parser("make"); s.add_argument("slug"); s.set_defaults(fn=cmd_make)
+    s = sub.add_parser("remake"); s.add_argument("slug"); s.add_argument("brief_id"); s.set_defaults(fn=cmd_remake)
     s = sub.add_parser("autopilot")
     s.add_argument("--live", action="store_true", help="really upload (default: dry run)")
     s.add_argument("--once", action="store_true"); s.add_argument("--every", type=int, default=180, help="minutes between ticks")

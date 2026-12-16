@@ -1,4 +1,4 @@
-"""Subject verification, title/content coherence gate, script.json, Pixabay and Wikipedia article images."""
+"""Subject verification, title/content coherence gate, script.json and Wikipedia article images."""
 import json
 import os
 import tempfile
@@ -102,44 +102,6 @@ class CoherenceTests(unittest.TestCase):
         self.assertTrue(any("no title matches the script" in x for x in p), p)
 
 
-class PixabayTests(unittest.TestCase):
-    def get(self, url, headers=None, timeout=30):
-        if "pixabay.com/api/videos" in url:
-            return json.dumps({"hits": [
-                {"duration": 2, "user": "short", "videos": {"medium": {"url": "http://x/short.mp4", "width": 1280, "height": 720}}},
-                {"duration": 12, "user": "ann", "pageURL": "http://p/1", "videos": {"medium": {"url": "http://x/a.mp4", "width": 1280, "height": 720}}},
-                {"duration": 9, "user": "bob", "pageURL": "http://p/2", "videos": {"large": {"url": "http://x/b.mp4", "width": 1080, "height": 1920}}},
-            ]}).encode()
-        if "pixabay.com/api/" in url:
-            return json.dumps({"hits": [{"user": "cy", "pageURL": "http://p/3", "largeImageURL": "http://x/c.jpg"}]}).encode()
-        return b"bytes"
-
-    def test_videos_filter_short_and_flag_landscape(self):
-        with tempfile.TemporaryDirectory() as t:
-            vs = assets.pixabay_videos("q", "K", Path(t), self.get, 4)
-        self.assertEqual([v["credit"] for v in vs], ["Video by ann on Pixabay", "Video by bob on Pixabay"])
-        self.assertEqual([v["landscape"] for v in vs], [True, False])
-
-    def test_photo_credit(self):
-        with tempfile.TemporaryDirectory() as t:
-            ph = assets.pixabay_photos("q", "K", Path(t), self.get, 2)
-        self.assertEqual((ph[0]["kind"], ph[0]["credit"]), ("image", "Photo by cy on Pixabay"))
-
-    def test_pick_many_uses_pixabay_when_key_set_and_key_stays_out_of_cache(self):
-        with tempfile.TemporaryDirectory() as t, mock.patch.dict(os.environ, {"PIXABAY_API_KEY": "SECRETKEY"}):
-            pool = assets.pick_many("q", {"bg1": "#000000", "bg2": "#111111", "accent": "#ff0000"},
-                                    {"use_wikimedia": False}, Path(t), 1, 4, self.get)
-            names = [p.name for p in Path(t).iterdir()]
-        self.assertEqual(sorted(p["source"] for p in pool), ["Pixabay", "Pixabay", "Pixabay", "generated"])
-        self.assertTrue(all("SECRETKEY" not in n for n in names))
-
-    def test_no_keys_still_works(self):
-        with mock.patch.dict(os.environ, {}):
-            os.environ.pop("PIXABAY_API_KEY", None)
-            pool = assets.pick_many("q", {}, {"use_wikimedia": False}, Path("."), 1, 2, lambda *a, **k: b"")
-        self.assertEqual([p["kind"] for p in pool], ["motion", "motion"])
-
-
 class ArticleImageTests(unittest.TestCase):
     def info(self, name, lic, width=1600, mime="image/jpeg"):
         return {"title": f"File:{name}", "index": 1, "imageinfo": [{
@@ -161,10 +123,9 @@ class ArticleImageTests(unittest.TestCase):
     def test_pick_many_takes_one_article_photo_per_scene_and_consumes_it(self):
         art = [{"path": Path("a.jpg"), "kind": "image", "source": "Wikipedia", "credit": "A", "url": ""},
                {"path": Path("b.jpg"), "kind": "image", "source": "Wikipedia", "credit": "B", "url": ""}]
-        with mock.patch.dict(os.environ, {}):
-            os.environ.pop("PIXABAY_API_KEY", None)
-            one = assets.pick_many("q", {}, {"use_wikimedia": False}, Path("."), 1, 2, lambda *a, **k: b"", art)
-            two = assets.pick_many("q", {}, {"use_wikimedia": False}, Path("."), 2, 2, lambda *a, **k: b"", art)
+        off = {"use_wikimedia": False, "use_openverse": False, "use_nasa": False}
+        one = assets.pick_many("q", {}, off, Path("."), 1, 2, lambda *a, **k: b"", art)
+        two = assets.pick_many("q", {}, off, Path("."), 2, 2, lambda *a, **k: b"", art)
         self.assertEqual((one[0]["credit"], two[0]["credit"], art), ("A", "B", []))
 
 
