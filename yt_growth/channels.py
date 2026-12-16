@@ -21,7 +21,8 @@ CHANNEL_DEFAULTS = {
                             "max_wait_sec": 60, "key_env": "GEMINI_API_KEY"}},
     # Targets from research/brand-autopsy/style_targets.json. A video that misses the gate is not put in the production queue.
     "quality": {"max_sec_per_cut": 2.6, "target_wpm": 160, "wpm_min": 150, "wpm_max": 175, "max_plain_pct": 10,
-                "critic": {"enabled": True, "model": "gemini-flash-latest", "min_overall": 6.0, "min_each": 4.0}},
+                "min_sec": 25, "max_sec": 45, "max_retries": 2,
+                "critic": {"enabled": True, "model": "gemini-flash-latest", "min_overall": 6.0, "min_each": 4.0, "min_story": 5.0}},
     "upload": {"client_secret": "", "utc_offset_hours": 3, "privacy_when_unaudited": "private",
                "synthetic_disclosure": True, "category_id": "27", "max_per_day": 6},
     "research_lang": "en", "subjects": {},

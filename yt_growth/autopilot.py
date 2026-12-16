@@ -15,6 +15,13 @@ MIN_SEC, MAX_SEC = 12.0, 179.0
 _upload_mod = upload  # Deps has a field named `upload`, which shadows the module inside the class body
 
 
+class GateRejected(RuntimeError):
+    """The finished video missed a quality gate (measured targets, title coherence, Critic). Carries the reasons."""
+    def __init__(self, problems: list[str]):
+        super().__init__("quality gate: " + "; ".join(problems))
+        self.problems = problems
+
+
 @dataclass
 class Deps:
     """Everything that touches the outside world is injectable (tests use fakes)."""
@@ -37,6 +44,8 @@ def quality_problems(report: dict | None, q: dict) -> list[str]:
     if not report:
         return []                                  # test renderers without a report
     p = []
+    if not q["min_sec"] <= report["duration"] <= q["max_sec"]:
+        p.append(f'duration {report["duration"]:.1f}s outside {q["min_sec"]}-{q["max_sec"]}s')
     if report["avg_sec_per_cut"] > q["max_sec_per_cut"]:
         p.append(f'cuts too slow: {report["avg_sec_per_cut"]} s/cut > {q["max_sec_per_cut"]}')
     if report["max_sec_per_cut"] > q["max_sec_per_cut"] + 0.4:
@@ -115,15 +124,6 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
     vdir = ws / "videos" / brief["id"]
     vdir.mkdir(parents=True, exist_ok=True)
 
-    def save_script(extra: dict):
-        """Full, human-readable record of what the video says: kept even when a later gate rejects the video."""
-        rec = {"brief_id": brief["id"], "subject": subject, "area": brief["arms"]["topic"], "arms": brief["arms"],
-               "source": {"title": grounding["title"], "url": grounding["url"], "verified": grounding.get("verified")},
-               "hook_text": brief.get("hook_text"), **sc, **extra}
-        (vdir / "script.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    sc = script.generate(ch, brief, subject, grounding, deps.llm_post)
-    save_script({"status": "script_generated"})
     cache = ws.parent / "_assets_cache"
     article: list[dict] = []
     if ch["assets"].get("use_article_images", True):
@@ -131,14 +131,29 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
             article = research.article_images(grounding["title"], ch["research_lang"], cache, deps.http_get)
         except Exception:
             article = []
-    scenes, credits, visuals = [], [], []
     q = ch["quality"]
     th = ch["theme"]
+    # ONE generator for all attempts of this video: the per-video image count and the USD ceiling cover the retries together.
     gen = imagegen.Generator(ch["assets"].get("image_gen"), cache, ws.parent / "imagegen_usage.json",
                              palette=f'{th.get("bg1", "#0B0F1A")}, {th.get("bg2", "#2A1020")} and accent {th.get("accent", "#FF3B30")}',
                              post=deps.image_post)
-    seen: set = set()
     persons: dict[str, list] = {}
+    sc: dict = {}
+    attempts: list[dict] = []
+    state: dict = {}
+
+    def cost_total() -> dict:
+        tot = {k: sum(a_["cost"][k] for a_ in attempts) for k in ("images", "photo_checks", "check_tokens", "critic_tokens")}
+        tot["image_usd"] = round(sum(a_["cost"]["image_usd"] or 0 for a_ in attempts), 4)
+        tot["max_usd_per_video"] = gen.cfg.get("max_usd_per_video")
+        return tot
+
+    def save_script(extra: dict):
+        """Full, human-readable record of what the video says: kept even when a later gate rejects the video."""
+        rec = {"brief_id": brief["id"], "subject": subject, "area": brief["arms"]["topic"], "arms": brief["arms"],
+               "source": {"title": grounding["title"], "url": grounding["url"], "verified": grounding.get("verified")},
+               "hook_text": brief.get("hook_text"), **sc, **extra, "attempts": attempts, "cost_total": cost_total()}
+        (vdir / "script.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def person_photos(name: str) -> list[dict]:
         """Photos from the person's OWN Wikipedia article (verified title); two-word names only, a lone surname is ambiguous."""
@@ -153,70 +168,116 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
                     pass
         return list(persons[name])
 
-    for i, s in enumerate(sc["scenes"]):
-        text = s["narration"].strip()
-        who = script.scene_people(s, subject)
-        igc = {**imagegen.DEFAULTS, **(ch["assets"].get("image_gen") or {})}
-        est = max(len(text.split()) / (q["target_wpm"] / 60), 1.2)
-        n_beats = len(render.plan_beats(text, est, q["max_sec_per_cut"])[0])
-        pool = assets.pick_many(s["visual_query"], ch["theme"], ch["assets"], cache,
-                                int(brief["id"][2:]) * 10 + i, n_beats, deps.http_get, article,
-                                subject=subject, abstract=bool(s.get("abstract")), gen_prompts=script.scene_illustrations(s),
-                                gen=gen, seen=seen, people=who, scene_text=text, fill="reuse",
-                                illus=int(igc["per_scene"]) + (1 if i in (0, len(sc["scenes"]) - 1) else 0), illus_max=int(igc["per_scene_max"]),
-                                person_pool=[a for n_ in who for a in person_photos(n_)] if who else None)
-        visuals.append({"people": who, "assets": [
-            {"source": a["source"], "kind": a["kind"], "credit": a["credit"], "url": a["url"], "synthetic": bool(a.get("synthetic")),
-             **({"ai_check": a["ai_check"]} if a.get("ai_check") else {}),
-             **({"prompt": a["prompt"], "model": a["model"]} if a.get("synthetic") else {})} for a in pool]})
-        scenes.append({"text": text, "assets": pool})
-        for a in pool:
-            if a["credit"] and a["credit"] not in credits:
-                credits.append(a["credit"])
-    music = assets.music_track(ch["assets"].get("music_dir", ""), random.Random(brief["id"]))
-    out = vdir / "final.mp4"
-    theme = {**ch["theme"], "lang": ch["lang"]}
-    res = deps.render(scenes, theme, ch["tts"], vdir / "work", out, hook=sc.get("hook_overlay"), music=music, quality=q)
-    problems = gate(res["duration"], sc, grounding)
-    problems += quality_problems(res.get("report"), q)
-    if deps.media_checks:
-        problems += media_problems(out)
-    try:
-        title = metadata.choose_title(sc, subject, ch["lang"], grounding["text"], grounding["title"])
-    except ValueError as e:
-        save_script({"status": "rejected", "problems": problems + [str(e)]})
-        raise RuntimeError("quality gate: " + str(e)) from e
-    if metadata.score_title(title, subject, ch["lang"], grounding["text"]) < 1:
-        problems.append(f'weak title "{title}"')
-    problems += metadata.coherence_problems(title, sc, subject, grounding["title"], sc.get("hook_overlay"))
-    if grounding.get("verified") not in ("exact", "search"):
-        problems.append("subject was not verified against its source article")
-    review = None
-    if not problems and deps.critic and (q.get("critic") or {}).get("enabled", True):
-        review = deps.critic(str(out), q.get("critic"))
-        ok, why = critic.verdict(review, q.get("critic"))
-        problems += why
-    if problems:
-        save_script({"status": "rejected", "title": title, "problems": problems, "render_report": res.get("report"), "critic": review,
-                     "ai_usage": gen.summary()})
-        raise RuntimeError("quality gate: " + "; ".join(problems))
-    tags = metadata.clean_tags(sc.get("tags", []) + [subject])
-    desc = metadata.build_description(sc, ch["lang"], subject, grounding, credits, sc.get("tags", []))
-    thumb = None
-    raw = res.get("raw")
-    if raw and Path(raw).exists():
-        thumb = thumbnail.make(Path(raw), sc.get("thumbnail_text") or sc.get("hook_overlay") or title, theme,
-                               vdir / "thumb_work", vdir / "thumbnail.jpg")
-    meta = {"title": title, "description": desc, "tags": tags, "subject": subject, "video": str(out),
-            "thumbnail": str(thumb) if thumb else None, "duration": res["duration"], "source_url": grounding["url"],
-            "retention": sc.get("_retention"), "scene_ends": res.get("scene_ends")}
-    save_script({"status": "produced", "visuals": visuals,
-                 "synthetic_visuals": sum(v["synthetic"] for sc_v in visuals for v in sc_v["assets"]),
-                 "ai_usage": gen.summary(), "render_report": res.get("report"), "critic": review,
-                 "contains_synthetic_media": True, "image_generation_log": gen.log, "title": title, "description": desc, "tags": tags, "credits": credits,
-                 "duration": res["duration"], "hook_overlay_on_screen": sc.get("hook_overlay")})
+    def attempt(feedback: list[str] | None) -> dict:
+        nonlocal sc
+        sc = script.generate(ch, brief, subject, grounding, deps.llm_post, feedback=feedback)
+        save_script({"status": "script_generated"})
+        seen: set = set()
+        scenes, credits, visuals = [], [], []
+        for i, s in enumerate(sc["scenes"]):
+            text = s["narration"].strip()
+            who = script.scene_people(s, subject)
+            igc = {**imagegen.DEFAULTS, **(ch["assets"].get("image_gen") or {})}
+            est = max(len(text.split()) / (q["target_wpm"] / 60), 1.2)
+            n_beats = len(render.plan_beats(text, est, q["max_sec_per_cut"])[0])
+            pool = assets.pick_many(s["visual_query"], ch["theme"], ch["assets"], cache,
+                                    int(brief["id"][2:]) * 10 + i, n_beats, deps.http_get, article,
+                                    subject=subject, abstract=bool(s.get("abstract")), gen_prompts=script.scene_illustrations(s),
+                                    gen=gen, seen=seen, people=who, scene_text=text, fill="reuse",
+                                    illus=int(igc["per_scene"]) + (1 if i in (0, len(sc["scenes"]) - 1) else 0), illus_max=int(igc["per_scene_max"]),
+                                    person_pool=[a for n_ in who for a in person_photos(n_)] if who else None)
+            visuals.append({"people": who, "assets": [
+                {"source": a["source"], "kind": a["kind"], "credit": a["credit"], "url": a["url"], "synthetic": bool(a.get("synthetic")),
+                 **({"ai_check": a["ai_check"]} if a.get("ai_check") else {}),
+                 **({"prompt": a["prompt"], "model": a["model"]} if a.get("synthetic") else {})} for a in pool]})
+            scenes.append({"text": text, "assets": pool})
+            for a in pool:
+                if a["credit"] and a["credit"] not in credits:
+                    credits.append(a["credit"])
+        music = assets.music_track(ch["assets"].get("music_dir", ""), random.Random(brief["id"]))
+        out = vdir / "final.mp4"
+        theme = {**ch["theme"], "lang": ch["lang"]}
+        res = deps.render(scenes, theme, ch["tts"], vdir / "work", out, hook=sc.get("hook_overlay"), music=music, quality=q)
+        state.update(report=res.get("report"), duration=res["duration"])
+        problems = gate(res["duration"], sc, grounding)
+        problems += quality_problems(res.get("report"), q)
+        if deps.media_checks:
+            problems += media_problems(out)
+        try:
+            title = metadata.choose_title(sc, subject, ch["lang"], grounding["text"], grounding["title"])
+        except ValueError as e:
+            save_script({"status": "rejected", "problems": problems + [str(e)], "render_report": res.get("report")})
+            raise GateRejected(problems + [str(e)]) from e
+        if metadata.score_title(title, subject, ch["lang"], grounding["text"]) < 1:
+            problems.append(f'weak title "{title}"')
+        problems += metadata.coherence_problems(title, sc, subject, grounding["title"], sc.get("hook_overlay"))
+        if grounding.get("verified") not in ("exact", "search"):
+            problems.append("subject was not verified against its source article")
+        review = None
+        if not problems and deps.critic and (q.get("critic") or {}).get("enabled", True):
+            review = deps.critic(str(out), q.get("critic"))
+            state.update(critic_tokens=int(review.get("tokens", 0)), critic_overall=review.get("overall"))
+            ok, why = critic.verdict(review, q.get("critic"))
+            problems += why
+            if not ok and review.get("fixes"):
+                state["fixes"] = review["fixes"]
+        if problems:
+            save_script({"status": "rejected", "title": title, "problems": problems, "render_report": res.get("report"), "critic": review,
+                         "ai_usage": gen.summary()})
+            raise GateRejected(problems)
+        tags = metadata.clean_tags(sc.get("tags", []) + [subject])
+        desc = metadata.build_description(sc, ch["lang"], subject, grounding, credits, sc.get("tags", []))
+        thumb = None
+        raw = res.get("raw")
+        if raw and Path(raw).exists():
+            thumb = thumbnail.make(Path(raw), sc.get("thumbnail_text") or sc.get("hook_overlay") or title, theme,
+                                   vdir / "thumb_work", vdir / "thumbnail.jpg")
+        meta = {"title": title, "description": desc, "tags": tags, "subject": subject, "video": str(out),
+                "thumbnail": str(thumb) if thumb else None, "duration": res["duration"], "source_url": grounding["url"],
+                "retention": sc.get("_retention"), "scene_ends": res.get("scene_ends")}
+        state["final"] = {"status": "produced", "visuals": visuals,
+                          "synthetic_visuals": sum(v["synthetic"] for sc_v in visuals for v in sc_v["assets"]),
+                          "ai_usage": gen.summary(), "render_report": res.get("report"), "critic": review,
+                          "contains_synthetic_media": True, "image_generation_log": gen.log, "title": title, "description": desc,
+                          "tags": tags, "credits": credits, "duration": res["duration"], "hook_overlay_on_screen": sc.get("hook_overlay")}
+        return meta
+
+    def snap() -> tuple:
+        return (gen.fresh_video, gen.checks_video, gen.check_tokens_video, gen.est_usd() or 0.0)
+
+    feedback: list[str] | None = None
+    max_retries = int(q.get("max_retries", 2))
+    stop = ""
+    for n in range(1 + max_retries):
+        before = snap()
+        state.clear()
+        try:
+            meta = attempt(feedback)
+            err = None
+        except GateRejected as e:
+            meta, err = None, e
+        after = snap()
+        attempts.append({"attempt": n + 1, "status": "produced" if err is None else "rejected", "problems": list(err.problems) if err else [],
+                         "duration": state.get("duration"), "render_report": state.get("report"), "critic_overall": state.get("critic_overall"),
+                         "cost": {"images": after[0] - before[0], "image_usd": round(after[3] - before[3], 4),
+                                  "photo_checks": after[1] - before[1], "check_tokens": after[2] - before[2],
+                                  "critic_tokens": state.get("critic_tokens", 0)}})
+        if err is None:
+            save_script(state["final"])
+            shutil.rmtree(vdir / "work", ignore_errors=True)
+            return meta
+        if n == max_retries:
+            stop = f"{max_retries} retries used up"
+            break
+        if gen.cost_capped():
+            stop = f'stopped: the {gen.cfg.get("max_usd_per_video")} USD per-video limit is reached ({gen.est_usd()} USD spent on images)'
+            break
+        feedback = list(err.problems) + [f"critic suggestion: {x}" for x in state.get("fixes", [])[:2]]
     shutil.rmtree(vdir / "work", ignore_errors=True)
-    return meta
+    rec = json.loads((vdir / "script.json").read_text(encoding="utf-8"))
+    rec.update(stop_reason=stop, attempts=attempts, cost_total=cost_total())
+    (vdir / "script.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
+    raise GateRejected(attempts[-1]["problems"] + [f"gave up after {len(attempts)} attempt(s): {stop}"])
 
 
 def _uploads_today(ws: Path, today: str) -> int:

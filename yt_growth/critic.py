@@ -21,7 +21,7 @@ import urllib.request
 from pathlib import Path
 
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-DEFAULTS = {"enabled": True, "model": "gemini-flash-latest", "min_overall": 6.0, "min_each": 4.0, "max_revisions": 0}
+DEFAULTS = {"enabled": True, "model": "gemini-flash-latest", "min_overall": 6.0, "min_each": 4.0, "min_story": 5.0, "max_revisions": 0}
 WEIGHTS = {"hook": 0.20, "pace": 0.20, "visuals": 0.20, "audio": 0.15, "captions": 0.10, "story": 0.15}
 
 PROMPT = """You are a demanding quality reviewer of vertical short-form videos (YouTube Shorts, 20-75 s) in the
@@ -49,10 +49,11 @@ Also MEASURE (best estimates):
 - plain_screen_pct: % of the running time showing only a gradient/solid/blank background or a text-only card (no photo/footage/illustration)
 - words_per_minute
 - numbers_shown_on_screen
+- ending_complete: true only if the LAST spoken sentence is finished (not cut off, no trailing off) and the video closes with a point/lesson
 
 Return ONLY this JSON:
 {"scores": {"hook": int, "pace": int, "visuals": int, "audio": int, "captions": int, "story": int},
- "measured": {"cuts_total": int, "avg_seconds_per_cut": number, "plain_screen_pct": number, "words_per_minute": number, "numbers_shown_on_screen": int},
+ "measured": {"cuts_total": int, "avg_seconds_per_cut": number, "plain_screen_pct": number, "words_per_minute": number, "numbers_shown_on_screen": int, "ending_complete": true|false},
  "reasons": {"hook": "<one sentence>", "pace": "...", "visuals": "...", "audio": "...", "captions": "...", "story": "..."},
  "fixes": ["<most valuable concrete fix>", "<second>", "<third>"]}"""
 
@@ -130,6 +131,9 @@ def verdict(res: dict, cfg: dict | None = None) -> tuple[bool, list[str]]:
     if res["overall"] < c["min_overall"]:
         why.append(f'critic overall {res["overall"]} < {c["min_overall"]}')
     for k, v in res["scores"].items():
-        if v < c["min_each"]:
-            why.append(f"critic {k} {v} < {c['min_each']}")
+        floor = max(c["min_each"], c["min_story"]) if k == "story" else c["min_each"]
+        if v < floor:
+            why.append(f"critic {k} {v} < {floor}")
+    if (res.get("measured") or {}).get("ending_complete") is False:
+        why.append("critic: the last sentence is cut off / no closing")
     return (not why), why

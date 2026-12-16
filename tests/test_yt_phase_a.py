@@ -13,7 +13,7 @@ from tests.test_yt_pipeline import AutopilotTests, good_script, make_root
 from tests.test_yt_visuals import GenFixture, img_response, png, vision_response
 
 TH = {"bg1": "#000000", "bg2": "#111111", "accent": "#ff0000"}
-Q = {"max_sec_per_cut": 2.6, "target_wpm": 160, "wpm_min": 150, "wpm_max": 175, "max_plain_pct": 10,
+Q = {"max_sec_per_cut": 2.6, "target_wpm": 160, "wpm_min": 150, "wpm_max": 175, "max_plain_pct": 10, "min_sec": 25, "max_sec": 45,
      "critic": {"enabled": True, "min_overall": 6.0, "min_each": 4.0}}
 GOOD = {"cuts": 20, "avg_sec_per_cut": 2.1, "max_sec_per_cut": 2.6, "plain_pct": 0.0, "wpm": 160, "words": 140, "duration": 42.0}
 
@@ -285,3 +285,149 @@ class RealRenderTests(unittest.TestCase):
             self.assertGreaterEqual(r["plain_pct"], 0.0)
             self.assertTrue((d / "o.mp4").stat().st_size > 5000)
             self.assertTrue(any(p.name.startswith("pfg_") for p in (d / "w").iterdir()))       # a parallax layer was built
+
+
+class DurationStoryAndPeopleTests(unittest.TestCase):
+    def test_duration_gate_25_to_45_seconds(self):
+        for dur, bad in ((18.7, True), (24.9, True), (25.0, False), (45.0, False), (45.1, True)):
+            p = autopilot.quality_problems({**GOOD, "duration": dur}, Q)
+            self.assertEqual(any("duration" in x for x in p), bad, (dur, p))
+
+    def test_word_range_from_duration_and_pace(self):
+        lo, hi = script.word_limits({"quality": Q})
+        self.assertEqual((lo, hi), (66, 120))
+
+    def test_script_outside_word_range_is_rejected(self):
+        s = good_script()
+        long_ = dict(s, scenes=[dict(x, narration=x["narration"] + " " + " ".join(["kelime"] * 10)) for x in s["scenes"]])   # > 120 words
+        self.assertTrue(any("66-120" in p for p in script.validate(long_, "x", 90, limits=(66, 120))))
+        self.assertTrue(any("90-120" in p for p in script.validate(good_script(), "x", 90, limits=(90, 120))))
+
+    def test_unfinished_last_sentence_is_rejected(self):
+        for last in ("Hatta başlamadan önce...", "Hatta başlamadan önce…", "Ders şu ve", "Ders şu"):
+            self.assertTrue(script.ending_problems({"scenes": [{"narration": last}]}), last)
+        self.assertEqual(script.ending_problems({"scenes": [{"narration": "Ders şu: güveni kaybeden her şeyi kaybeder."}]}), [])
+        self.assertTrue(script.ending_problems({"scenes": [{"narration": "Kapandı."}]}))       # too short to be a closing
+
+    def test_llm_ending_check_rejects_only_on_explicit_false(self):
+        ch = {"llm": {"provider": "ollama", "model": "m", "url": "x"}}
+        s = good_script()
+        say = lambda d: (lambda url, payload, headers=None, timeout=0: {"response": json.dumps(d)})
+        self.assertFalse(script.ending_ok(ch, s, say({"complete": True, "gives_lesson": False, "reason": "trails off"}))[0])
+        self.assertFalse(script.ending_ok(ch, s, say({"complete": False, "gives_lesson": True, "reason": "cut"}))[0])
+        self.assertTrue(script.ending_ok(ch, s, say({"complete": True, "gives_lesson": True, "reason": "ok"}))[0])
+        self.assertTrue(script.ending_ok(ch, s, say({}))[0])
+        self.assertTrue(script.ending_ok(ch, s, lambda *a, **k: (_ for _ in ()).throw(OSError("down")))[0])
+
+    def test_critic_story_floor_and_unfinished_ending(self):
+        base = {"overall": 7.0, "scores": {k: 7 for k in critic.WEIGHTS}, "measured": {"ending_complete": True}}
+        self.assertTrue(critic.verdict(base)[0])
+        weak_story = {**base, "scores": {**base["scores"], "story": 4}}
+        ok, why = critic.verdict(weak_story)
+        self.assertFalse(ok)
+        self.assertIn("story 4 < 5", why[0])
+        self.assertTrue(critic.verdict({**base, "scores": {**base["scores"], "story": 5}})[0])
+        cut = {**base, "measured": {"ending_complete": False}}
+        self.assertTrue(any("cut off" in x for x in critic.verdict(cut)[1]))
+
+    def test_people_heuristic_skips_role_words_and_sentence_initial_words(self):
+        pi = script.people_in
+        self.assertEqual(pi("Liderler Jeffrey Katzenberg ve Meg Whitman kısa videolara güvendi.", "Quibi"), ["Jeffrey Katzenberg", "Meg Whitman"])
+        self.assertEqual(pi("Kurucu Stacy Spikes şirketi devraldı.", "MoviePass"), ["Stacy Spikes"])
+        self.assertEqual(pi("Sonunda Mark Zuckerberg konuştu.", "Facebook"), ["Mark Zuckerberg"])
+        self.assertEqual(pi("Steve Jobs bunu gördü.", "Apple"), ["Steve Jobs"])
+        self.assertEqual(pi("Eski CEO Meg Whitman ayrıldı.", "Quibi"), ["Meg Whitman"])
+        self.assertEqual(pi("Ama Quibi Nisan 2020'de çıktı.", "Quibi"), [])
+
+    def test_llm_people_list_has_priority(self):
+        sc = {"narration": "Liderler Jeffrey Katzenberg ve Meg Whitman kısa videolara güvendi.", "people": ["Jeffrey Katzenberg", "Meg Whitman"]}
+        self.assertEqual(script.scene_people(sc, "Quibi"), ["Jeffrey Katzenberg", "Meg Whitman"])
+        # a name only the heuristic finds is still added; a bare surname in the LLM list is widened by the full name in the text
+        sc2 = {"narration": "Meg Whitman ve Stacy Spikes konuştu.", "people": ["Whitman"]}
+        self.assertEqual(script.scene_people(sc2, "Quibi"), ["Meg Whitman", "Stacy Spikes"])
+
+
+class RetryAndCostTests(unittest.TestCase):
+    NOW = AutopilotTests.NOW
+
+    def run_with(self, reports, reviews=None, cap=None, images=False):
+        """reports: render report per attempt (last one repeats). Returns (log, root, calls)."""
+        calls = []
+
+        def fake_render(scenes, theme, tts_cfg, workdir, out, hook=None, music=None, quality=None):
+            calls.append(1)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(b"x" * 100)
+            rep = reports[min(len(calls) - 1, len(reports) - 1)]
+            return {"path": out, "duration": rep["duration"], "words": [], "report": rep}
+        deps = AutopilotTests().deps([], fake_render)
+        revs = reviews or [GateInAutopilotTests.GOOD_REVIEW]
+        n = []
+        deps.critic = lambda path, cfg: (n.append(1), revs[min(len(n) - 1, len(revs) - 1)])[1]
+        quality = {}
+        if cap is not None:
+            quality = {}
+        extra = {"assets": {"image_gen": {"max_usd_per_video": cap}}} if cap is not None else {}
+        tmp, root = make_root(subjects={"pricing mistakes": ["Acme Corp"], "rebrands": ["Acme Corp"]}, **extra)
+        self.addCleanup(tmp.cleanup)
+        env = {"GEMINI_API_KEY": "k"} if images else {}
+        deps.image_post = lambda url, body, headers, timeout=180: img_response()
+        with mock.patch.dict(os.environ, env):
+            log = autopilot.tick(root, self.NOW, deps, live=False, seed=1)
+        return log, root, calls
+
+    def rec(self, root):
+        return json.loads(next(root.glob("*/videos/b-0001/script.json")).read_text(encoding="utf-8"))
+
+    def test_retries_at_most_twice_and_stores_each_attempts_cost(self):
+        bad = {**GOOD, "duration": 18.7}
+        log, root, calls = self.run_with([bad])
+        r = self.rec(root)
+        self.assertEqual(len(r["attempts"]), 3)                      # 1 try + 2 retries
+        self.assertEqual(r["status"], "rejected")
+        self.assertEqual([a["attempt"] for a in r["attempts"]], [1, 2, 3])
+        self.assertTrue(all(a["status"] == "rejected" and a["problems"] and "cost" in a for a in r["attempts"]))
+        self.assertIn("2 retries used up", r["stop_reason"])
+        self.assertTrue(any("gave up after 3" in l for l in log), log)
+
+    def test_second_attempt_can_succeed_and_feedback_reaches_the_script_prompt(self):
+        prompts = []
+        orig = script.generate
+        with mock.patch.object(script, "generate", side_effect=lambda *a, **k: (prompts.append(k.get("feedback")), orig(*a, **k))[1]):
+            log, root, calls = self.run_with([{**GOOD, "duration": 18.7}, GOOD])
+        self.assertEqual(len(calls), 2)
+        r = self.rec(root)
+        self.assertEqual((r["status"], len(r["attempts"])), ("produced", 2))
+        self.assertEqual([a["status"] for a in r["attempts"]], ["rejected", "produced"])
+        self.assertIsNone(prompts[0])
+        self.assertTrue(any("duration 18.7s" in x for x in prompts[1]))
+
+    def test_critic_suggestions_are_fed_back(self):
+        low = {**GateInAutopilotTests.GOOD_REVIEW, "overall": 4.0, "scores": {k: 4 for k in critic.WEIGHTS}, "fixes": ["Finish the story arc"], "tokens": 6500}
+        prompts = []
+        orig = script.generate
+        with mock.patch.object(script, "generate", side_effect=lambda *a, **k: (prompts.append(k.get("feedback")), orig(*a, **k))[1]):
+            log, root, calls = self.run_with([GOOD], [low, GateInAutopilotTests.GOOD_REVIEW])
+        self.assertTrue(any("Finish the story arc" in x for x in prompts[1]))
+        r = self.rec(root)
+        self.assertEqual(r["attempts"][0]["cost"]["critic_tokens"], 6500)
+        self.assertEqual(r["attempts"][0]["critic_overall"], 4.0)
+        self.assertEqual(r["cost_total"]["critic_tokens"], 6500 + 7000)
+
+    def test_cost_cap_stops_retries_and_says_why(self):
+        bad = {**GOOD, "duration": 18.7}
+        log, root, calls = self.run_with([bad], cap=0.05, images=True)       # room for one image only
+        r = self.rec(root)
+        self.assertEqual(len(r["attempts"]), 1, r["attempts"])
+        self.assertIn("per-video limit", r["stop_reason"])
+        self.assertIn("0.05", r["stop_reason"])
+        self.assertLessEqual(r["cost_total"]["image_usd"], 0.05)
+        self.assertEqual(r["attempts"][0]["cost"]["images"], 1)
+        self.assertTrue(any("gave up after 1" in l for l in log), log)
+
+    def test_total_spend_over_all_attempts_never_exceeds_the_cap(self):
+        bad = {**GOOD, "duration": 18.7}
+        log, root, calls = self.run_with([bad], cap=0.13, images=True)
+        r = self.rec(root)
+        self.assertLessEqual(r["cost_total"]["image_usd"], 0.13 + 1e-9)
+        self.assertEqual(sum(a["cost"]["images"] for a in r["attempts"]), r["cost_total"]["images"])

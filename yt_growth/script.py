@@ -17,27 +17,37 @@ _CAPWORD = re.compile(r"^[A-ZÇĞİÖŞÜ][a-zçğıöşüâîû]+$")
 
 SENTENCE_OPENERS = {"oysa", "ama", "fakat", "peki", "hatta", "ancak", "yine", "sonra", "dahasi", "cunku", "kisacasi", "iste", "sonucta",
                     "asil", "bu", "bir", "her", "simdi", "ve", "ayrica", "yani", "ne", "neden", "nasil", "but", "so", "and", "then", "why", "how"}
+# Role/title words that stand in front of a name ("Liderler Jeffrey Katzenberg", "Kurucu Stacy Spikes"): never part of the name.
+ROLE_WORDS = {"lider", "liderler", "lideri", "kurucu", "kurucular", "kurucusu", "ortak", "ortaklar", "baskan", "baskani", "yonetici",
+              "yoneticisi", "yoneticiler", "ceo", "genel", "mudur", "muduru", "yatirimci", "yatirimcilar", "eski", "yeni", "unlu",
+              "yapimci", "yapimcisi", "sirket", "sirketin", "patron", "patronu", "sahibi", "isim", "isimler", "ikili", "dev", "founder",
+              "founders", "former", "leader", "leaders", "chief", "executive", "investor", "investors", "producer", "owner"}
 
 
 def people_in(text: str, subject: str = "") -> list[str]:
     """Safety net next to the LLM's own "people" list: runs of two or more capitalised words ("Steve Jobs", "Stacy Spikes")
-    that are not the subject's name, a month or a day; a comma ends a run and a sentence-opening function word ("Oysa", "Ama")
-    is skipped. Single names are left to the LLM. Deliberately over-cautious: a company written as two capitalised words is
-    treated like a person, which only means no search photos for that scene."""
+    that are not the subject's name, a month or a day. A comma ends a run; role/title words in front of a name ("Liderler
+    Jeffrey Katzenberg") and sentence-opening function words ("Oysa", "Ama") are skipped, and when a sentence-initial word
+    leads a run of three or more it is only capitalised for being first, so it is dropped. Single names are left to the LLM.
+    Deliberately over-cautious: a company written as two capitalised words is treated like a person, which only means no
+    search photos for that scene."""
     subj = {metadata._fold(t) for t in re.findall(r"\w+", subject)}
     out = []
     for sentence in re.split(r"(?<=[.!?…])\s+", text):
-        run: list[str] = []
+        run: list[tuple[str, bool]] = []          # (word, is_sentence_initial)
 
         def flush():
-            if len(run) >= 2 and not all(metadata._fold(r) in subj for r in run):
-                out.append(" ".join(run))
+            words = [w for w, _ in run]
+            if len(run) >= 3 and run[0][1]:        # sentence-initial common word ("Liderler", "Sonunda") leading a longer run
+                words = words[1:]
+            if len(words) >= 2 and not all(metadata._fold(w) in subj for w in words):
+                out.append(" ".join(words))
             run.clear()
         for i, raw in enumerate(sentence.split()):
             w = re.sub(r"['’].*$", "", raw).strip(",.;:!?…()\"“”")
             f = metadata._fold(w)
-            if _CAPWORD.match(w) and f not in MONTHS and not (i == 0 and f in SENTENCE_OPENERS):
-                run.append(w)
+            if _CAPWORD.match(w) and f not in MONTHS and not (i == 0 and f in SENTENCE_OPENERS) and not (not run and f in ROLE_WORDS):
+                run.append((w, i == 0))
                 if raw[-1:] in ",;:":
                     flush()
             else:
@@ -47,10 +57,21 @@ def people_in(text: str, subject: str = "") -> list[str]:
 
 
 def scene_people(scene: dict, subject: str = "") -> list[str]:
-    """Names for one scene: what the LLM listed plus what the heuristic finds (max 3, de-duplicated)."""
+    """Names for one scene. The LLM's own "people" list has priority; the heuristic only adds names the LLM did not list
+    (max 3, de-duplicated). A heuristic name that merely ends with a listed name ("Liderler Jeffrey Katzenberg") is replaced by it."""
     raw = scene.get("people")
     listed = [x.strip() for x in raw if isinstance(x, str) and x.strip()] if isinstance(raw, list) else []
-    names = list(dict.fromkeys(listed + people_in(str(scene.get("narration", "")), subject)))
+    def covered(h: str) -> bool:           # already listed by the LLM, possibly with a role word in front of it
+        for l in listed:
+            if h.lower() == l.lower():
+                return True
+            if h.lower().endswith(" " + l.lower()):
+                lead = h[: len(h) - len(l)].split()
+                if all(metadata._fold(w) in ROLE_WORDS | SENTENCE_OPENERS for w in lead):
+                    return True
+        return False
+    found = [h for h in people_in(str(scene.get("narration", "")), subject) if not covered(h)]
+    names = list(dict.fromkeys(listed + found))
     keep = []
     for n in names:                       # "Katzenberg" and "Jeffrey Katzenberg" are the same person: keep the longer
         if not any(n != m and n.lower() in m.lower() for m in names):
@@ -62,6 +83,48 @@ def target_words(length_bucket: str, lang: str, wpm: float | None = None) -> int
     lo, hi = (int(x) for x in length_bucket.split("-"))
     wps = wpm / 60 if wpm else WORDS_PER_SEC.get(lang, 2.4)
     return int(((lo + hi) / 2) * wps)
+
+
+def word_limits(ch: dict) -> tuple[int, int]:
+    """Hard word range for the narration from the channel's duration gate and target pace (25-45 s at 160 wpm -> 66-120 words)."""
+    q = ch.get("quality") or {}
+    wpm = float(q.get("target_wpm", 160))
+    return int(float(q.get("min_sec", 25)) * wpm / 60), int(float(q.get("max_sec", 45)) * wpm / 60)
+
+
+CONNECTORS = {"ve", "ama", "ile", "cunku", "fakat", "ki", "de", "da", "bu", "bir", "yani", "hatta", "ya", "veya", "icin", "gibi", "ne",
+              "the", "and", "but", "of", "to", "a", "an", "that", "or", "because"}
+
+
+def ending_problems(s: dict) -> list[str]:
+    """Deterministic: the last spoken sentence must be finished (terminal punctuation, no trailing-off dots, no dangling connector)."""
+    scenes = s.get("scenes") or []
+    last = str(scenes[-1].get("narration", "")).strip() if scenes and isinstance(scenes[-1], dict) else ""
+    if not last:
+        return []
+    if last.endswith(("...", "…")):
+        return ["last sentence trails off with dots; end the video with a complete sentence"]
+    if last[-1] not in ".!?":
+        return ["last sentence has no ending punctuation; it must be a complete sentence"]
+    words = re.findall(r"\w+", last)
+    if len(words) < 3 or metadata._fold(words[-1]) in CONNECTORS:
+        return ["last sentence is cut off; finish it and close with the lesson"]
+    return []
+
+
+def ending_ok(ch: dict, s: dict, post=llm.http_post) -> tuple[bool, str]:
+    """LLM yes/no on the last two scenes: finished sentence and a closing lesson. Only an explicit false rejects;
+    an LLM outage never blocks (the deterministic check and the Critic still run)."""
+    tail = " ".join(str(x.get("narration", "")) for x in (s.get("scenes") or [])[-2:])
+    prompt = ('Final lines of a short factual video script:\n"""' + tail + '"""\n'
+              'Is the LAST sentence grammatically complete (not cut off), and do these final lines give the viewer a closing point or lesson '
+              'rather than just trailing off? Return ONLY JSON: {"complete": true or false, "gives_lesson": true or false, "reason": "<one short sentence>"}')
+    try:
+        d = llm.parse_json(llm.complete(ch["llm"], prompt, post))
+    except Exception:
+        return True, "check skipped"
+    ok = d.get("complete") is not False and d.get("gives_lesson") is not False
+    return ok, str(d.get("reason", ""))
 
 
 def scene_illustrations(scene: dict, limit: int = 3) -> list[str]:
@@ -77,13 +140,15 @@ def _digits(text: str) -> set[str]:
     return {re.sub(r"\D", "", m) for m in NUM.findall(text)} - {""}
 
 
-def build_prompt(ch: dict, brief: dict, subject: str, grounding: dict, words: int, problems: list[str] | None = None) -> str:
+def build_prompt(ch: dict, brief: dict, subject: str, grounding: dict, words: int, problems: list[str] | None = None,
+                 limits: tuple[int, int] | None = None) -> str:
     lang = "Turkish" if ch["lang"] == "tr" else "English"
+    limits = limits or (int(words * 0.7), int(words * 1.3))
     fix = ("\nYour previous attempt was rejected for: " + "; ".join(problems) + ". Fix these.\n") if problems else ""
     return f"""You write voice-over scripts for a vertical short video on the channel "{ch['name']}" (niche: {ch['niche']}).
 Language: {lang}. Subject: {subject}. Topic area: {brief['arms']['topic']}.
 Hook style: {brief['arms']['hook']} (inspiration only, do not copy): "{brief['hook_text']}"
-Target length: about {words} spoken words in total, in 5-8 scenes.
+Target length: about {words} spoken words in total ({limits[0]}-{limits[1]} words is a HARD limit: the video must last 25-45 seconds), in 5-8 scenes.
 
 RETENTION BLUEPRINT (attention psychology: curiosity gap, open loop, peak-end, pattern reset)
 1. Scene 1 is a cold open: start at the most surprising VERIFIED fact or at the moment of consequence. No greeting, no context
@@ -93,7 +158,9 @@ RETENTION BLUEPRINT (attention psychology: curiosity gap, open loop, peak-end, p
 4. From scene 2 on, begin each scene with a turn that resets attention (e.g. "But", "So", "The real reason", "Peki", "Ama", "Asıl").
 5. Escalate: put the strongest fact in the second-to-last scene (people remember peaks and endings).
 6. Speak to the viewer ("you"/"sen") at least twice and ask one real question.
-7. The last scene pays the promise honestly, then ends on a line that flows back into the first sentence so a replay feels seamless.
+7. The last scene pays the promise honestly and gives the viewer one clear lesson. The LAST sentence must be a complete sentence that
+   ends with a full stop (never trailing dots, never cut off, never a dangling "and/but/before"); it may echo the first sentence's
+   wording so a replay feels seamless, but it must stand on its own as a finished thought.
 8. Honesty: the hook may only promise what SOURCE actually delivers. No fake cliffhangers, no fear or outrage bait.
 
 HARD RULES
@@ -126,13 +193,14 @@ TAGS: 8-12 search phrases people would type, mix of broad and specific, {lang} a
 THUMBNAIL_TEXT: max 4 words, {lang}, the single most intriguing claim.
 
 OPEN_LOOPS: list the main question you open, as {{"question": "...", "opens": <scene number>, "closes": <scene number>}}.
-LOOP_LINE: the final sentence of the video, written to flow back into the first sentence.
+LOOP_LINE: the final sentence of the video: complete, with its lesson, echoing the first sentence's wording.
 
 Return ONLY JSON: {{"titles": ["..."], "open_loops": [{{"question": "...", "opens": 1, "closes": 6}}], "loop_line": "...", "hook_overlay": "<max 6 words, {lang}>", "thumbnail_text": "...",
 "scenes": [{{"narration": "...", "visual_query": "...", "abstract": false, "illustration_prompts": ["...", "..."], "people": []}}], "tags": ["..."], "description": "..."}}"""
 
 
-def validate(s: dict, grounding_text: str, words_target: int, subject: str = "", grounding_title: str | None = None) -> list[str]:
+def validate(s: dict, grounding_text: str, words_target: int, subject: str = "", grounding_title: str | None = None,
+             limits: tuple[int, int] | None = None) -> list[str]:
     p = []
     scenes = s.get("scenes")
     if not isinstance(scenes, list) or not 4 <= len(scenes) <= 10:
@@ -153,7 +221,11 @@ def validate(s: dict, grounding_text: str, words_target: int, subject: str = "",
         for d in _digits(n):
             if len(d) >= 2 and d not in src_digits:
                 p.append(f"scene {i + 1}: number {d} not in SOURCE")
-    if not 0.65 * words_target <= total <= 1.4 * words_target:
+    if limits:
+        if not limits[0] <= total <= limits[1]:
+            p.append(f"total {total} words, the video must be {limits[0]}-{limits[1]} words (about {words_target})")
+        p += ending_problems(s)
+    elif not 0.65 * words_target <= total <= 1.4 * words_target:
         p.append(f"total {total} words, wanted about {words_target}")
     titles = [t for t in list(s.get("titles") or []) + ([s["title"]] if s.get("title") else []) if isinstance(t, str) and t.strip()]
     if not titles or any(len(t) > 100 for t in titles):
@@ -173,20 +245,25 @@ def validate(s: dict, grounding_text: str, words_target: int, subject: str = "",
     return p
 
 
-def generate(ch: dict, brief: dict, subject: str, grounding: dict, post=llm.http_post, tries: int = 3):
-    words = target_words(brief["arms"]["length"], ch["lang"], (ch.get("quality") or {}).get("target_wpm"))
-    problems: list[str] | None = None
+def generate(ch: dict, brief: dict, subject: str, grounding: dict, post=llm.http_post, tries: int = 3, feedback: list[str] | None = None):
+    lim = word_limits(ch)
+    words = max(lim[0], min(lim[1], target_words(brief["arms"]["length"], ch["lang"], (ch.get("quality") or {}).get("target_wpm"))))
+    problems: list[str] | None = list(feedback) if feedback else None
     for attempt in range(tries):
-        raw = llm.complete(ch["llm"], build_prompt(ch, brief, subject, grounding, words, problems), post)
+        raw = llm.complete(ch["llm"], build_prompt(ch, brief, subject, grounding, words, problems, lim), post)
         try:
             s = llm.parse_json(raw)
         except Exception as e:
             problems = [f"invalid JSON ({e})"]
             continue
-        problems = validate(s, grounding["text"], words, subject, grounding["title"])
+        problems = validate(s, grounding["text"], words, subject, grounding["title"], lim)
         if not problems:
             floor = retention.MIN_TOTAL - (10 if attempt == tries - 1 else 0)   # last try: accept a slightly weaker script
             problems = retention.problems(s, ch["lang"], floor)
+        if not problems:
+            ok, why = ending_ok(ch, s, post)
+            if not ok:
+                problems = [f"the ending is not a complete closing sentence with a lesson ({why})"]
         if not problems:
             s["_retention"] = retention.score(s, ch["lang"])
             return s

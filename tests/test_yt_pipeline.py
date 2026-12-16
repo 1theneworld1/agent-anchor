@@ -22,8 +22,8 @@ REAL = [
     "1998'de kurulan bu marka tek bir kararla battı. Peki o karar neydi?",
     "Marka büyüyordu, müşteriler sadıktı ve kimse tehlikeyi görmüyordu bile.",
     "Ama 2004'te yönetim fiyatları ikiye katlamaya karar verdi, sen olsan ne yapardın?",
-    "Müşterilerin yarısı 2006'ya kadar sessizce gitti ve geri dönmedi.",
-    "Asıl sorun fiyat değildi, markaya duyulan güvenin yavaşça erimesiydi.",
+    "Müşterilerin yarısı 2006'ya kadar sessizce gitti ve bir daha geri dönmedi, rakipler ise sessizce büyüdü.",
+    "Asıl sorun fiyat değildi, markaya duyulan güvenin yavaşça erimesiydi ve bunu kimse zamanında fark etmedi.",
     "Cevap buydu: tek bir fiyat kararı, 1998'de kurulan markayı bitirdi.",
 ]
 
@@ -97,7 +97,7 @@ class ScriptTests(unittest.TestCase):
         ch = dict(channels.CHANNEL_DEFAULTS, name="X", niche="n")
         brief = {"arms": {"topic": "t", "hook": "question", "length": "25-40"}, "hook_text": "h"}
         out = script.generate(ch, brief, "Acme Corp", {"title": "Acme", "text": SOURCE}, post)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)           # two script attempts + the ending check
         self.assertIn("rejected", calls[1])
         self.assertTrue(out["scenes"])
 
@@ -465,7 +465,7 @@ class RetentionTests(unittest.TestCase):
         ch = dict(channels.CHANNEL_DEFAULTS, name="X", niche="n")
         brief = {"arms": {"topic": "t", "hook": "question", "length": "25-40"}, "hook_text": "h"}
         out = script.generate(ch, brief, "Acme Corp", {"title": "Acme", "text": SOURCE}, post)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
         self.assertIn("retention", calls[1])
         self.assertIn("greeting", calls[1])
         self.assertIn("_retention", out)
