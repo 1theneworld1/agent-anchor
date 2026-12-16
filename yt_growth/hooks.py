@@ -35,6 +35,21 @@ SEEDS = {
             ("{topic}: Gün {number}, rakamlar burada.", "{result}"),
             ("Bunu {number} gün her gün yaptım: {topic}.", "Sonuç: {result}."),
         ],
+        "cold_open": [
+            ("Tam o an her şey değişti: {fact}.", "Şimdi başa saralım."),
+            ("{result}. İşte {topic} böyle başladı.", "Sırayla anlatayım."),
+            ("Ekranda {fact} yazıyordu ve kimse inanmadı.", "Neden mi?"),
+        ],
+        "stakes": [
+            ("{topic} yüzünden {result} kaybedildi.", "Aynı hatayı sen de yapıyor olabilirsin."),
+            ("Bu {topic} hatası milyonlara mal oldu.", "Ve çok basitti."),
+            ("{topic} konusunda tek bir karar {result} getirdi.", "Hangisi olduğunu göstereyim."),
+        ],
+        "myth_bust": [
+            ("{topic} hakkında bildiğin şey yanlış.", "Kanıt: {fact}."),
+            ("Herkes {topic} için aynı şeyi söyler ama {fact}.", "Gerçeği göstereyim."),
+            ("{topic} efsanesi aslında bir hata.", "İşte nedeni:"),
+        ],
     },
     "en": {
         "question": [
@@ -61,6 +76,21 @@ SEEDS = {
             ("{topic} challenge, day {number}.", "Today's result: {result}."),
             ("{topic}: day {number}, the numbers.", "{result}"),
             ("I did this every day for {number} days: {topic}.", "Result: {result}."),
+        ],
+        "cold_open": [
+            ("That is the exact moment everything changed: {fact}.", "Let's rewind."),
+            ("{result}. That is how {topic} began.", "Here is the order."),
+            ("The screen said {fact} and nobody believed it.", "Why?"),
+        ],
+        "stakes": [
+            ("{topic} cost {result}.", "You could be making the same mistake."),
+            ("This {topic} error cost millions.", "And it was simple."),
+            ("One {topic} decision led to {result}.", "Here is which one."),
+        ],
+        "myth_bust": [
+            ("What you know about {topic} is wrong.", "Proof: {fact}."),
+            ("Everyone says the same about {topic}, but {fact}.", "Here is the truth."),
+            ("The {topic} myth is actually a mistake.", "Here is why:"),
         ],
     },
 }

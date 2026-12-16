@@ -22,12 +22,12 @@ def duration(path: Path) -> float:
     return float(r.stdout.strip())
 
 
-def _normalize(src: Path, out: Path, pad: float = 0.18):
+def _normalize(src: Path, out: Path, pad: float = 0.08):
     _run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-ar", "44100", "-ac", "1",
-          "-af", f"apad=pad_dur={pad}", str(out)])
+          "-af", f"silenceremove=start_periods=1:start_threshold=-48dB:start_silence=0.03,apad=pad_dur={pad}", str(out)])
 
 
-def synth(text: str, out_wav: Path, cfg: dict) -> float:
+def synth(text: str, out_wav: Path, cfg: dict, pad: float = 0.08) -> float:
     """Synthesize one scene. cfg = channel['tts']. Returns duration in seconds."""
     backend = cfg.get("backend", "piper")
     raw = out_wav.with_name(out_wav.stem + "_raw")
@@ -35,17 +35,18 @@ def synth(text: str, out_wav: Path, cfg: dict) -> float:
         if not cfg.get("model"):
             raise TTSError("tts.model (.onnx voice file) is not set for Piper")
         raw = raw.with_suffix(".wav")
-        subprocess.run([cfg.get("bin", "piper"), "--model", cfg["model"], "--output_file", str(raw)],
+        subprocess.run([cfg.get("bin", "piper"), "--model", cfg["model"], "--length_scale", f"{1 / cfg.get('speed', 1.0):.3f}",
+                        "--output_file", str(raw)],
                        input=text, text=True, capture_output=True, check=True)
     elif backend == "edge":  # pip install edge-tts (unofficial free service; fine for personal use, may change)
         raw = raw.with_suffix(".mp3")
-        _run(["edge-tts", "--voice", cfg.get("voice", "tr-TR-AhmetNeural"), "--text", text, "--write-media", str(raw)])
+        _run(["edge-tts", "--voice", cfg.get("voice", "tr-TR-AhmetNeural"), "--text", text, "--rate", f"{int((cfg.get('speed', 1.0) - 1) * 100):+d}%", "--write-media", str(raw)])
     elif backend == "espeak":
         raw = raw.with_suffix(".wav")
         exe = shutil.which("espeak-ng") or shutil.which("espeak")
         if not exe:
             raise TTSError("espeak-ng not installed")
-        _run([exe, "-v", cfg.get("voice", "tr"), "-w", str(raw), text])
+        _run([exe, "-v", cfg.get("voice", "tr"), "-s", str(int(175 * cfg.get("speed", 1.0))), "-w", str(raw), text])
     elif backend == "silent":  # tests only: a quiet tone sized to the text
         raw = raw.with_suffix(".wav")
         secs = max(1.2, len(text.split()) / 2.6)
@@ -53,12 +54,12 @@ def synth(text: str, out_wav: Path, cfg: dict) -> float:
               "-af", "volume=0.15", str(raw)])
     else:
         raise TTSError(f"unknown tts backend {backend}")
-    _normalize(raw, out_wav)
+    _normalize(raw, out_wav, pad)
     raw.unlink(missing_ok=True)
     return duration(out_wav)
 
 
-def word_timings(text: str, start: float, dur: float, pad: float = 0.18) -> list[tuple[str, float, float]]:
+def word_timings(text: str, start: float, dur: float, pad: float = 0.08) -> list[tuple[str, float, float]]:
     """Proportional word timing inside a scene (TTS engines rarely expose alignments)."""
     words = text.split()
     if not words:

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from . import llm
+from . import llm, retention
 
 WORDS_PER_SEC = {"tr": 2.3, "en": 2.6}
 NUM = re.compile(r"\d[\d.,]*")
@@ -26,6 +26,17 @@ Language: {lang}. Subject: {subject}. Topic area: {brief['arms']['topic']}.
 Hook style: {brief['arms']['hook']} (inspiration only, do not copy): "{brief['hook_text']}"
 Target length: about {words} spoken words in total, in 5-8 scenes.
 
+RETENTION BLUEPRINT (attention psychology: curiosity gap, open loop, peak-end, pattern reset)
+1. Scene 1 is a cold open: start at the most surprising VERIFIED fact or at the moment of consequence. No greeting, no context
+   first. The first sentence has at most 10 words and contains a number, a name, a question or a contradiction.
+2. Open ONE main question (open loop) in scene 1 or 2. Do not answer it before the last two scenes.
+3. One idea per scene, at most two short sentences (12 words or fewer each).
+4. From scene 2 on, begin each scene with a turn that resets attention (e.g. "But", "So", "The real reason", "Peki", "Ama", "Asıl").
+5. Escalate: put the strongest fact in the second-to-last scene (people remember peaks and endings).
+6. Speak to the viewer ("you"/"sen") at least twice and ask one real question.
+7. The last scene pays the promise honestly, then ends on a line that flows back into the first sentence so a replay feels seamless.
+8. Honesty: the hook may only promise what SOURCE actually delivers. No fake cliffhangers, no fear or outrage bait.
+
 HARD RULES
 - Use ONLY facts stated in SOURCE below. Never invent numbers, dates, quotes, names or causes.
 - Every number or year you write must appear in SOURCE.
@@ -43,7 +54,10 @@ DESCRIPTION: 2 sentences, {lang}; the first sentence must contain the subject's 
 TAGS: 8-12 search phrases people would type, mix of broad and specific, {lang} and English.
 THUMBNAIL_TEXT: max 4 words, {lang}, the single most intriguing claim.
 
-Return ONLY JSON: {{"titles": ["..."], "hook_overlay": "<max 6 words, {lang}>", "thumbnail_text": "...",
+OPEN_LOOPS: list the main question you open, as {{"question": "...", "opens": <scene number>, "closes": <scene number>}}.
+LOOP_LINE: the final sentence of the video, written to flow back into the first sentence.
+
+Return ONLY JSON: {{"titles": ["..."], "open_loops": [{{"question": "...", "opens": 1, "closes": 6}}], "loop_line": "...", "hook_overlay": "<max 6 words, {lang}>", "thumbnail_text": "...",
 "scenes": [{{"narration": "...", "visual_query": "..."}}], "tags": ["..."], "description": "..."}}"""
 
 
@@ -83,7 +97,7 @@ def validate(s: dict, grounding_text: str, words_target: int) -> list[str]:
 def generate(ch: dict, brief: dict, subject: str, grounding: dict, post=llm.http_post, tries: int = 3):
     words = target_words(brief["arms"]["length"], ch["lang"])
     problems: list[str] | None = None
-    for _ in range(tries):
+    for attempt in range(tries):
         raw = llm.complete(ch["llm"], build_prompt(ch, brief, subject, grounding, words, problems), post)
         try:
             s = llm.parse_json(raw)
@@ -92,6 +106,10 @@ def generate(ch: dict, brief: dict, subject: str, grounding: dict, post=llm.http
             continue
         problems = validate(s, grounding["text"], words)
         if not problems:
+            floor = retention.MIN_TOTAL - (10 if attempt == tries - 1 else 0)   # last try: accept a slightly weaker script
+            problems = retention.problems(s, ch["lang"], floor)
+        if not problems:
+            s["_retention"] = retention.score(s, ch["lang"])
             return s
     raise llm.LLMError("script rejected after retries: " + "; ".join(problems or []))
 

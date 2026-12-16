@@ -8,7 +8,7 @@ DEFAULTS = {
     "niche": "",
     "topics": [],
     "dimensions": {
-        "hook": ["question", "mistake", "contrarian", "story", "challenge"],
+        "hook": ["question", "mistake", "contrarian", "story", "challenge", "cold_open", "stakes", "myth_bust"],
         "length": ["15-25", "25-40", "40-60"],
         "post_hour": [8, 12, 18, 21],
         "title_style": ["curiosity", "number", "direct"],

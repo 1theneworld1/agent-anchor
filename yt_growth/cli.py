@@ -8,7 +8,7 @@ import statistics
 import sys
 from pathlib import Path
 
-from . import autopilot, bandit, channels, config, db, forecast, hooks, ingest, planner, scoring, sim, upload
+from . import retention, autopilot, bandit, channels, config, db, forecast, hooks, ingest, planner, scoring, sim, upload
 
 DEFAULT_DIR = ".ytgrowth"
 
@@ -106,12 +106,28 @@ def cmd_report(args):
         for v, s in ranked:
             bar = "#" * int(bandit.mean(s) * 20)
             print(f"  {str(v):<22} est {bandit.mean(s):.2f}  n={s[2]:<3} {bar}")
+    samples = []
+    for o in obs:
+        b = json.loads(store.get_brief(o["row"]["brief_id"])["brief"])
+        if b.get("retention"):
+            samples.append((b["retention"]["components"], o["reward"]))
+    cal = retention.calibrate(samples)
+    if cal:
+        print("\nPsychology rubric vs your real results (correlation with reward, n=%d):" % len(samples))
+        for k, r in sorted(cal.items(), key=lambda kv: -kv[1]):
+            print(f"  {k:<8} {r:+.2f}  {'predicts well here' if r > 0.3 else 'weak/none here' if r > -0.1 else 'works AGAINST here'}")
     print("\nLatest videos & diagnosis:")
     for o in obs[-5:]:
         r = o["row"]
         print(f"  {r['brief_id']} reward={o['reward']:.2f} views={r['views'] or 0:,.0f}")
         for tip in scoring.diagnose(r, med):
             print(f"     - {tip}")
+        curve = store.latest_curve(r["brief_id"])
+        ends = json.loads(store.get_brief(r["brief_id"])["brief"]).get("scene_ends")
+        if curve and len(curve) > 3:
+            for ratio, d in retention.drop_points(curve, 1):
+                where = f" (scene {retention.scene_at(ratio, ends)})" if ends else ""
+                print(f"     - biggest drop-off at {ratio:.0%} of the video{where}: -{d:.0%} of viewers")
     return 0
 
 

@@ -23,6 +23,7 @@ class Deps:
     token: Callable[[str], str] = upload.access_token
     upload: Callable = upload.upload
     fetch_metrics: Callable = analytics.fetch
+    fetch_curve: Callable = analytics.fetch_curve
     render: Callable = render.render
     set_thumbnail: Callable = _upload_mod.set_thumbnail
     media_checks: bool = True
@@ -114,7 +115,8 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
         thumb = thumbnail.make(Path(raw), sc.get("thumbnail_text") or sc.get("hook_overlay") or title, theme,
                                vdir / "thumb_work", vdir / "thumbnail.jpg")
     meta = {"title": title, "description": desc, "tags": tags, "subject": subject, "video": str(out),
-            "thumbnail": str(thumb) if thumb else None, "duration": res["duration"], "source_url": grounding["url"]}
+            "thumbnail": str(thumb) if thumb else None, "duration": res["duration"], "source_url": grounding["url"],
+            "retention": sc.get("_retention"), "scene_ends": res.get("scene_ends")}
     shutil.rmtree(vdir / "work", ignore_errors=True)
     return meta
 
@@ -142,6 +144,12 @@ def harvest(ch, store, now: dt.datetime, deps: Deps, log: list[str]):
         if m:
             store.add_metric(r["id"], now.isoformat(timespec="seconds"), m)
             log.append(f'{ch["slug"]}: metrics {r["id"]} views={m.get("views")}')
+            try:
+                curve = deps.fetch_curve(token, r["video_id"], pub, now.date().isoformat())
+                if curve:
+                    store.add_curve(r["id"], now.isoformat(timespec="seconds"), curve)
+            except Exception as e:
+                log.append(f'{ch["slug"]}: retention curve skipped ({type(e).__name__})')
 
 
 def tick(root: Path, now: dt.datetime, deps: Deps | None = None, live: bool = False,
@@ -177,7 +185,7 @@ def tick(root: Path, now: dt.datetime, deps: Deps | None = None, live: bool = Fa
             for b in briefs:
                 try:
                     meta = produce(ch, cfg, store, ws, b, deps)
-                    store.update_brief(b["id"], **{k: meta[k] for k in ("subject", "title", "source_url")})
+                    store.update_brief(b["id"], **{k: meta[k] for k in ("subject", "title", "source_url", "retention", "scene_ends")})
                     store.set_status(b["id"], "produced")
                     if not live:
                         log.append(f'{ch["slug"]}: DRY-RUN {b["id"]} "{meta["title"]}" -> {meta["video"]} (not uploaded)')

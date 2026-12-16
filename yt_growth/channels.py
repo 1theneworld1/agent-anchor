@@ -12,13 +12,13 @@ THEME_DEFAULT = {"accent": "#FF3B30", "bg1": "#0B0F1A", "bg2": "#1D2B4F", "font"
 CHANNEL_DEFAULTS = {
     "enabled": True, "name": "", "slug": "", "niche": "", "lang": "tr", "topics": [],
     "theme": THEME_DEFAULT,
-    "tts": {"backend": "piper", "model": "", "voice": "tr-TR-AhmetNeural", "bin": "piper"},
+    "tts": {"backend": "piper", "model": "", "voice": "tr-TR-AhmetNeural", "bin": "piper", "speed": 1.08},
     "llm": {"provider": "ollama", "model": "llama3.1", "url": "http://localhost:11434", "command": []},
     "assets": {"pexels_key_env": "PEXELS_API_KEY", "music_dir": "", "use_wikimedia": True},
     "upload": {"client_secret": "", "utc_offset_hours": 3, "privacy_when_unaudited": "private",
                "synthetic_disclosure": True, "category_id": "27", "max_per_day": 6},
     "research_lang": "en", "subjects": {},
-    "max_posts_per_day": 2, "length_buckets": ["25-40", "40-60"],
+    "max_posts_per_day": 2, "length_buckets": ["15-25", "25-40"],
 }
 
 

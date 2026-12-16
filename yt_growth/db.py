@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS metrics(
   id INTEGER PRIMARY KEY AUTOINCREMENT, brief_id TEXT, captured TEXT,
   views REAL, impressions REAL, stayed_pct REAL, avg_view_pct REAL, likes REAL,
   comments REAL, shares REAL, subs REAL, revenue_usd REAL, other_revenue_usd REAL);
+CREATE TABLE IF NOT EXISTS curves(
+  brief_id TEXT, captured TEXT, rows TEXT);
 CREATE TABLE IF NOT EXISTS templates(
   id INTEGER PRIMARY KEY AUTOINCREMENT, style TEXT, lang TEXT, opener TEXT, payoff TEXT,
   origin TEXT, active INTEGER DEFAULT 1);
@@ -122,6 +124,14 @@ class Store:
                      published_at=r["published_at"], video_id=r["video_id"], captured=r["captured"])
             out.append(d)
         return out
+
+    def add_curve(self, brief_id: str, captured: str, rows: list):
+        self.db.execute("INSERT INTO curves(brief_id,captured,rows) VALUES(?,?,?)", (brief_id, captured, json.dumps(rows)))
+        self.db.commit()
+
+    def latest_curve(self, brief_id: str):
+        r = self.db.execute("SELECT rows FROM curves WHERE brief_id=? ORDER BY rowid DESC LIMIT 1", (brief_id,)).fetchone()
+        return json.loads(r["rows"]) if r else None
 
     # templates
     def templates(self, style: str | None = None, active_only: bool = True) -> list[sqlite3.Row]:

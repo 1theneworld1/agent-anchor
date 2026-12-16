@@ -17,11 +17,25 @@ SOURCE = ("Acme Corp was founded in 1998 and became a household name. " * 4 +
           "Analysts later blamed the pricing decision for the decline of the brand. " * 3)
 
 
+REAL = [
+    "1998'de kurulan bu marka tek bir kararla battı. Peki o karar neydi?",
+    "Marka büyüyordu, müşteriler sadıktı ve kimse tehlikeyi görmüyordu bile.",
+    "Ama 2004'te yönetim fiyatları ikiye katlamaya karar verdi, sen olsan ne yapardın?",
+    "Müşterilerin yarısı 2006'ya kadar sessizce gitti ve geri dönmedi.",
+    "Asıl sorun fiyat değildi, markaya duyulan güvenin yavaşça erimesiydi.",
+    "Cevap buydu: tek bir fiyat kararı, 1998'de kurulan markayı bitirdi.",
+]
+
+
 def good_script(n_scenes=6, words=14):
-    body = " ".join(["kelime"] * (words - 4))
-    scenes = [{"narration": f"Marka 1998 yılında kuruldu {body}.", "visual_query": "empty store"}] * n_scenes
-    return {"titles": ["Acme Corp neden battı? Fiyat hatası", "Acme Corp: 2004 kararı"], "thumbnail_text": "Fiyat hatası", "hook_overlay": "MARKA NASIL BİTTİ", "scenes": scenes,
-            "tags": ["marka"], "description": "Kısa bir vaka analizi."}
+    if words == 14:
+        scenes = [{"narration": t, "visual_query": "empty store"} for t in REAL]
+    else:
+        body = " ".join(["kelime"] * (words - 4))
+        scenes = [{"narration": f"Marka 1998 yılında kuruldu {body}.", "visual_query": "empty store"}] * n_scenes
+    return {"titles": ["Acme Corp neden battı? Fiyat hatası", "Acme Corp: 2004 kararı"], "thumbnail_text": "Fiyat hatası",
+            "hook_overlay": "MARKA NASIL BİTTİ", "scenes": scenes, "tags": ["marka"], "description": "Kısa bir vaka analizi.",
+            "open_loops": [{"question": "Peki o karar neydi?", "opens": 1, "closes": 6}], "loop_line": REAL[-1]}
 
 
 def fake_get(url, headers=None, timeout=30):
@@ -116,6 +130,11 @@ class AssetsAndResearchTests(unittest.TestCase):
         self.assertAlmostEqual(sum(d), 7.0, places=6)
         self.assertGreaterEqual(min(d), 1.0)
 
+    def test_split_beats_short_tail_regression(self):
+        from yt_growth import render
+        for text in ["Bu marka battı. Neden?", "Tek bir cümle.", "Kısa. Çok kısa. Bitti.", "Bir iki üç dört beş altı yedi sekiz dokuz. Son."]:
+            self.assertEqual(" ".join(render.split_beats(text)), text)
+
     def test_pexels_videos_distinct_and_portrait(self):
         def get(url, headers=None, timeout=30):
             if "videos/search" in url:
@@ -147,7 +166,7 @@ class CaptionTests(unittest.TestCase):
         self.assertIn("Format: Layer,Start,End,Style,Name", ass)
         self.assertIn(",Hook,,", ass)
         self.assertIn("\\fscx112", ass)
-        self.assertAlmostEqual(words[-1][2], 2.0 - 0.18, places=2)
+        self.assertAlmostEqual(words[-1][2], 2.0 - 0.08, places=2)
 
 
 class UploadTests(unittest.TestCase):
@@ -389,3 +408,64 @@ class FullPipelineRealMediaTests(unittest.TestCase):
         self.assertEqual(ups[0]["snippet"]["title"], "Acme Corp neden battı? Fiyat hatası")
         video = list((root / "brand-autopsy" / "videos").glob("*/final.mp4"))[0]
         self.assertEqual(autopilot.media_problems(video), [])
+
+
+from yt_growth import retention  # noqa: E402
+
+
+class RetentionTests(unittest.TestCase):
+    def test_blueprint_script_scores_high(self):
+        r = retention.score(good_script(), "tr")
+        self.assertGreaterEqual(r["total"], 75, r)
+
+    def test_greeting_opener_and_no_loop_score_low(self):
+        weak = {"scenes": [{"narration": "Merhaba arkadaşlar bugün size bir markadan bahsedeceğim ve bu çok uzun bir cümle olacak."}] +
+                [{"narration": "Bu marka kuruldu ve zamanla büyüdü ve sonra bir şeyler oldu ve bitti gitti."}] * 5}
+        r = retention.score(weak, "tr")
+        self.assertLess(r["total"], 40, r)
+        self.assertTrue(any("greeting" in n for n in r["notes"]))
+        self.assertTrue(retention.problems(weak, "tr"))
+
+    def test_loop_must_close_after_it_opens(self):
+        s = good_script()
+        s["open_loops"] = [{"question": "?", "opens": 5, "closes": 2}]
+        self.assertLess(retention.score(s, "tr")["components"]["loop"], 0.5)
+
+    def test_calibration_finds_predictive_component(self):
+        samples = [({"hook": h, "loop": 0.5, "pacing": 0.5, "density": 0.5, "address": 0.5, "rehook": 0.5}, h * 0.9)
+                   for h in (0.1, 0.3, 0.5, 0.7, 0.9, 0.2, 0.8, 0.6)]
+        cal = retention.calibrate(samples)
+        self.assertGreater(cal["hook"], 0.95)
+        self.assertNotIn("loop", cal)            # constant column has no signal
+        self.assertEqual(retention.calibrate(samples[:3]), {})
+
+    def test_drop_points_and_scene_mapping(self):
+        curve = [[0.0, 1.0], [0.1, 0.9], [0.2, 0.55], [0.3, 0.5], [1.0, 0.4]]
+        d = retention.drop_points(curve, 1)
+        self.assertEqual(d[0][0], 0.2)
+        self.assertEqual(retention.scene_at(0.2, [0.15, 0.4, 0.7, 1.0]), 2)
+
+    def test_generate_rejects_weak_script_with_feedback(self):
+        calls = []
+        weak = good_script()
+        weak["scenes"][0]["narration"] = "Merhaba arkadaşlar bugün size bir marka anlatacağım ve uzun uzun anlatacağım."
+        def post(url, payload, headers=None, timeout=0):
+            calls.append(payload["prompt"])
+            return {"response": json.dumps(weak if len(calls) == 1 else good_script())}
+        ch = dict(channels.CHANNEL_DEFAULTS, name="X", niche="n")
+        brief = {"arms": {"topic": "t", "hook": "question", "length": "25-40"}, "hook_text": "h"}
+        out = script.generate(ch, brief, "Acme Corp", {"title": "Acme", "text": SOURCE}, post)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("retention", calls[1])
+        self.assertIn("greeting", calls[1])
+        self.assertIn("_retention", out)
+
+    def test_new_hook_archetypes_seeded(self):
+        tmp, root = make_root()
+        self.addCleanup(tmp.cleanup)
+        ch = channels.load_all(root)[0]
+        ws = channels.workspace(root, ch)
+        st = db.Store(ws)
+        styles = {t["style"] for t in st.templates()}
+        st.close()
+        self.assertTrue({"cold_open", "stakes", "myth_bust"} <= styles)

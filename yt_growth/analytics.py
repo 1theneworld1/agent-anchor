@@ -27,3 +27,13 @@ def fetch(token: str, video_id: str, start: str, end: str, get=_get,
         return None
     row = dict(zip(heads, rows[0]))
     return {COLS[k]: float(row[k]) for k in COLS if k in row}
+
+
+def fetch_curve(token: str, video_id: str, start: str, end: str, get=_get,
+                base: str = "https://youtubeanalytics.googleapis.com") -> list[list[float]]:
+    """Audience retention curve: [[elapsedVideoTimeRatio, audienceWatchRatio, relativeRetentionPerformance], ...]."""
+    q = urllib.parse.urlencode({"ids": "channel==MINE", "startDate": start, "endDate": end,
+                                "metrics": "audienceWatchRatio,relativeRetentionPerformance",
+                                "dimensions": "elapsedVideoTimeRatio", "filters": f"video=={video_id}"})
+    data = get(f"{base}/v2/reports?{q}", token)
+    return sorted([[float(c) for c in row] for row in data.get("rows") or []])

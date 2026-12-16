@@ -101,7 +101,8 @@ def split_beats(text: str, max_words: int = 8) -> list[str]:
         for i in range(0, len(w), max_words):
             beats.append(" ".join(w[i:i + max_words]))
     if len(beats) > 1 and len(beats[-1].split()) <= 2:
-        beats[-2] += " " + beats.pop()
+        last = beats.pop()
+        beats[-1] += " " + last
     return beats or [text]
 
 
@@ -170,8 +171,9 @@ def render(scenes: list[dict], theme: dict, tts_cfg: dict, workdir: Path, out: P
     clips, wavs, words, t, k, cuts = [], [], [], 0.0, 0, []
     for i, sc in enumerate(scenes):
         wav = workdir / f"voice_{i:02d}.wav"
-        dur = tts.synth(sc["text"], wav, tts_cfg)
-        words += tts.word_timings(sc["text"], t, dur)
+        pad = 0.0 if i == len(scenes) - 1 else 0.08            # no dead air at the end: the loop restarts instantly
+        dur = tts.synth(sc["text"], wav, tts_cfg, pad)
+        words += tts.word_timings(sc["text"], t, dur, pad)
         beats = split_beats(sc["text"])
         pool = sc.get("assets") or [sc["asset"]]
         for b, bd in zip(beats, beat_durations(beats, dur)):
@@ -204,4 +206,4 @@ def render(scenes: list[dict], theme: dict, tts_cfg: dict, workdir: Path, out: P
     ffmpeg([*inputs, "-filter_complex", f"{vgraph};{agraph}", "-map", "[v]", "-map", "[aud]", "-t", f"{total:.3f}",
             "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-maxrate", "10M", "-bufsize", "20M", "-pix_fmt", "yuv420p", "-r", str(FPS),
             "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-movflags", "+faststart", str(out.resolve())], workdir)
-    return {"path": out, "duration": total, "words": words, "raw": workdir / "video_raw.mp4"}
+    return {"path": out, "duration": total, "words": words, "raw": workdir / "video_raw.mp4", "scene_ends": [round(c / total, 4) for c in cuts]}
