@@ -192,6 +192,11 @@ class Generator:
         return bool(c["enabled"] and self.key and not self.blocked and self.used_video < int(c["max_per_video"])
                     and self.used_today() < int(c["max_per_day"]) and not self.cost_capped())
 
+    def day_limit_hit(self) -> bool:
+        """Today's image budget is used up (the only reason a missing picture means "continue tomorrow")."""
+        c = self.cfg
+        return bool(c["enabled"] and self.key and self.used_today() >= int(c["max_per_day"]))
+
     def cache_path(self, prompt: str, subject: str = "", avoid=()) -> Path | None:
         """Where this prompt's picture lives/would live (None when the prompt is unusable): lets callers skip duplicates for free."""
         p = safe_prompt(prompt, subject, avoid)

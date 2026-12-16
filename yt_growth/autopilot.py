@@ -22,6 +22,10 @@ class GateRejected(RuntimeError):
         self.problems = problems
 
 
+class PausedForLimit(RuntimeError):
+    """Today's image budget is used up and some scenes would have no picture: stop, continue tomorrow (no retry, no rewrite)."""
+
+
 @dataclass
 class Deps:
     """Everything that touches the outside world is injectable (tests use fakes)."""
@@ -251,6 +255,11 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
                     credits.append(a["credit"])
         built.clear()
         built.update(scenes=scenes, credits=credits, visuals=visuals)
+        if gen.day_limit_hit():
+            bare = [i + 1 for i, scn in enumerate(scenes) if not any(a["kind"] != "motion" for a in scn["assets"])]
+            if bare:
+                raise PausedForLimit(f"daily image limit reached ({gen.used_today()}/{gen.cfg['max_per_day']}) and scene(s) {bare} have no "
+                                     f"picture even from the cache: stopped, continue tomorrow (yarın devam)")
 
     def attempt(feedback: list[str] | None, fix: dict | None = None) -> dict:
         """fix=None: write the script and make the visuals. fix={"speed":..,"reuse":..}: keep script and visuals, only re-synthesise
@@ -327,6 +336,10 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
             err = None
         except GateRejected as e:
             meta, err = None, e
+        except PausedForLimit as e:
+            save_script({"status": "paused_daily_limit", "stop_reason": str(e), "ai_usage": gen.summary()})
+            shutil.rmtree(vdir / "work", ignore_errors=True)
+            raise
         after = snap()
         attempts.append({"attempt": n + 1, "mode": "rewrite" if fix is None else "re-render (script and visuals kept)",
                          "fix": fix, "status": "produced" if err is None else "rejected",

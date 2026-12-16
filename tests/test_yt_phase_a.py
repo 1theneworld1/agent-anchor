@@ -607,3 +607,36 @@ class LegacyStatusTests(unittest.TestCase):
             self.assertEqual(st.get_brief(b["id"])["status"], "published")
         finally:
             st.close()
+
+
+class AdvisoryAndPauseTests(GenFixture):
+    def test_advisory_critic_never_rejects_but_the_score_is_kept(self):
+        low = {"overall": 3.0, "scores": {k: 2 for k in critic.WEIGHTS}, "measured": {"ending_complete": False}}
+        self.assertFalse(critic.verdict(low)[0])
+        self.assertEqual(critic.verdict(low, {"advisory": True}), (True, []))
+        self.assertEqual(critic.verdict({"error": "x"}, {"advisory": True}), (True, []))
+
+    def test_day_limit_hit(self):
+        g = self.gen(max_per_day=2)
+        self.assertFalse(g.day_limit_hit())
+        g.image("An empty shelf in a dim room")
+        g.image("A cracked clock on a wall")
+        self.assertTrue(g.day_limit_hit())
+        self.assertFalse(self.gen(max_per_day=2, enabled=False).day_limit_hit())
+
+    def test_production_stops_with_continue_tomorrow_when_pictures_would_be_missing(self):
+        import datetime as dt_
+        tmp, root = make_root(subjects={"pricing mistakes": ["Acme Corp"], "rebrands": ["Acme Corp"]})
+        self.addCleanup(tmp.cleanup)
+        (root / "imagegen_usage.json").write_text(json.dumps({dt_.date.today().isoformat(): {"images": 48}}))
+        deps = AutopilotTests().deps([])
+        rendered = []
+        orig = deps.render
+        deps.render = lambda *a, **k: (rendered.append(1), orig(*a, **k))[1]
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
+            log = autopilot.tick(root, AutopilotTests.NOW, deps, live=False, seed=1)
+        self.assertTrue(any("yarın devam" in l for l in log), log)
+        self.assertEqual(rendered, [])                                   # no render, no retry
+        r = json.loads(next(root.glob("*/videos/b-0001/script.json")).read_text(encoding="utf-8"))
+        self.assertEqual(r["status"], "paused_daily_limit")
+        self.assertIn("yarın devam", r["stop_reason"])

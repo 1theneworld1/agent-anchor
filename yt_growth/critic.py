@@ -125,6 +125,8 @@ def review(source: str | Path, cfg: dict | None = None, post=_http, api_key: str
 def verdict(res: dict, cfg: dict | None = None) -> tuple[bool, list[str]]:
     """Gate decision: overall >= min_overall and no single dimension below min_each."""
     c = {**DEFAULTS, **(cfg or {})}
+    if c.get("advisory"):                       # information only: the score is recorded, it never rejects
+        return True, []
     if "error" in res:
         return False, [f"critic unavailable: {res['error']}"]
     why = []
