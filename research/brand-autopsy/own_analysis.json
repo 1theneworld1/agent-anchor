@@ -1,0 +1,238 @@
+[
+ {
+  "id": "b-0017",
+  "analysis": {
+   "duration_sec": 45.6,
+   "language": "tr",
+   "hook": {
+    "first_3s_text_or_speech": "Apple, 1983'te Lisa için 9.995 dolar istedi. Peki sen söyle, bu devrimsel bilgisayar neden satılamadı?",
+    "type": "question",
+    "has_onscreen_text_in_first_second": true
+   },
+   "cuts": {
+    "total_cuts": 9,
+    "avg_seconds_per_cut": 5.07,
+    "cuts_in_first_5s": 2
+   },
+   "visual_types": {
+    "real_photo": 30,
+    "stock_or_b_roll_video": 0,
+    "screen_recording": 0,
+    "ai_or_illustration": 15,
+    "motion_graphics_or_text_card": 55,
+    "talking_head": 0,
+    "chart_or_numbers_graphic": 0,
+    "other": 0
+   },
+   "motion_types": [
+    "kinetic typography",
+    "subtle photo zoom",
+    "graphic pop-ins",
+    "glow transitions"
+   ],
+   "captions": {
+    "present": true,
+    "style": "Bold uppercase text with orange/red active word highlighting",
+    "position": "bottom-center",
+    "words_per_caption_avg": 3.2,
+    "highlight_active_word": true,
+    "font_look": "heavy sans-serif",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "tts",
+    "voice_gender": "male",
+    "words_per_minute": 105,
+    "background_music": true,
+    "sfx_density": "medium",
+    "pace_changes": "consistent deliberate pacing with suspenseful pauses"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 4,
+    "charts": 0,
+    "logos_shown": 2,
+    "notes": "Large prominent kinetic numbers for years (1983, 1978) and exorbitant price ($9.995)"
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 9.2,
+     "role": "hook",
+     "what_happens": "Introduces Apple Lisa's $9,995 price tag in 1983 and poses the core mystery question of why it failed."
+    },
+    {
+     "t_start": 9.2,
+     "t_end": 22.5,
+     "role": "setup",
+     "what_happens": "Explains Steve Jobs' Xerox inspiration and positioning as an IBM alternative."
+    },
+    {
+     "t_start": 22.5,
+     "t_end": 37.5,
+     "role": "escalation",
+     "what_happens": "Details the revolutionary mouse interface contrasted with the extreme base launch price."
+    },
+    {
+     "t_start": 37.5,
+     "t_end": 45.6,
+     "role": "cliffhanger",
+     "what_happens": "Explains the high price killed technical praise, concluding with a cliffhanger intro to the back-story."
+    }
+   ],
+   "ending": {
+    "type": "loop",
+    "text": "Her şey tam olarak şöyle başladı:"
+   },
+   "strengths": [
+    "Strong curiosity-inducing question hook with high contrast typography",
+    "Seamless circular loop phrasing at the end to maximize retention",
+    "Effective emphasis on key numbers like price and year"
+   ],
+   "weaknesses": [
+    "Noticeable synthetic TTS voiceover reduces personal connection",
+    "Extended static gradient background scenes reduce visual stimulation"
+   ],
+   "retention_devices": [
+    "cliffhanger loop phrasing",
+    "highlighted word-by-word captions",
+    "high contrast animated number callouts",
+    "suspense sound design"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 4672,
+   "candidatesTokenCount": 976,
+   "totalTokenCount": 6828,
+   "promptTokensDetails": [
+    {
+     "modality": "VIDEO",
+     "tokenCount": 4174
+    },
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    }
+   ],
+   "thoughtsTokenCount": 1180,
+   "serviceTier": "standard"
+  }
+ },
+ {
+  "id": "b-0018",
+  "analysis": {
+   "duration_sec": 24.64,
+   "language": "tr",
+   "hook": {
+    "first_3s_text_or_speech": "Quibi Neden 8 Ayda Battı? Quibi tam 1.75 milyar dolar topladı.",
+    "type": "shocking_claim",
+    "has_onscreen_text_in_first_second": true
+   },
+   "cuts": {
+    "total_cuts": 4,
+    "avg_seconds_per_cut": 4.93,
+    "cuts_in_first_5s": 1
+   },
+   "visual_types": {
+    "real_photo": 16.0,
+    "stock_or_b_roll_video": 0.0,
+    "screen_recording": 0.0,
+    "ai_or_illustration": 0.0,
+    "motion_graphics_or_text_card": 20.0,
+    "talking_head": 0.0,
+    "chart_or_numbers_graphic": 0.0,
+    "other": 64.0
+   },
+   "motion_types": [
+    "slow zoom-in",
+    "3D crashing animation",
+    "animated text bounce",
+    "ambient gradient pulsing"
+   ],
+   "captions": {
+    "present": true,
+    "style": "bold modern sans-serif with red and white word highlighting",
+    "position": "lower_middle",
+    "words_per_caption_avg": 2.2,
+    "highlight_active_word": true,
+    "font_look": "heavy bold condensed sans-serif with black stroke",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "tts",
+    "voice_gender": "male",
+    "words_per_minute": 120,
+    "background_music": true,
+    "sfx_density": "low",
+    "pace_changes": "steady dramatic cadence"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 4,
+    "charts": 0,
+    "logos_shown": 0,
+    "notes": "Large prominent typography for numbers: 1.75, 8, 10, 2020"
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 3.5,
+     "role": "hook",
+     "what_happens": "States the massive $1.75B funding alongside the question of why Quibi collapsed in 8 months."
+    },
+    {
+     "t_start": 3.5,
+     "t_end": 11.5,
+     "role": "setup",
+     "what_happens": "Shows Meg Whitman's photo and describes Quibi's value proposition of 10-minute mobile videos."
+    },
+    {
+     "t_start": 11.5,
+     "t_end": 20.0,
+     "role": "escalation",
+     "what_happens": "Visual of a crashing red arrow highlighting the April 2020 launch failure and sale for under $100M."
+    },
+    {
+     "t_start": 20.0,
+     "t_end": 24.64,
+     "role": "turn",
+     "what_happens": "Teases the specific bad leadership mistakes that caused the downfall."
+    }
+   ],
+   "ending": {
+    "type": "cliffhanger",
+    "text": "İşte yanlış liderlik kararları tam olarak böyle başladı:"
+   },
+   "strengths": [
+    "High-contrast, bold kinetic typography keeps eyes focused",
+    "Clean narrative framing contrasting massive capital ($1.75B) with quick failure (8 months)",
+    "Strong cliffhanger ending encouraging viewers to watch the follow-up"
+   ],
+   "weaknesses": [
+    "Long stretches of plain gradient background with no secondary visual b-roll",
+    "Robotic TTS delivery reduces emotional impact compared to human voiceover"
+   ],
+   "retention_devices": [
+    "Curiosity gap hook",
+    "Bold numerical callouts",
+    "Dynamic word-by-word caption coloring",
+    "Open loop/cliffhanger conclusion"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 2763,
+   "candidatesTokenCount": 1018,
+   "totalTokenCount": 4767,
+   "promptTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    },
+    {
+     "modality": "VIDEO",
+     "tokenCount": 2265
+    }
+   ],
+   "thoughtsTokenCount": 986,
+   "serviceTier": "standard"
+  }
+ }
+]

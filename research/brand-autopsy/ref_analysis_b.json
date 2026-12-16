@@ -1,0 +1,617 @@
+[
+ {
+  "id": "lkQFsNgSWVk",
+  "analysis": {
+   "duration_sec": 24.87,
+   "language": "tr",
+   "hook": {
+    "first_3s_text_or_speech": "Megane II HB'ye arkadan baktığınızda gördüğünüz o",
+    "type": "story_start",
+    "has_onscreen_text_in_first_second": true
+   },
+   "cuts": {
+    "total_cuts": 10,
+    "avg_seconds_per_cut": 2.49,
+    "cuts_in_first_5s": 1
+   },
+   "visual_types": {
+    "real_photo": 50,
+    "stock_or_b_roll_video": 40,
+    "screen_recording": 10,
+    "ai_or_illustration": 0,
+    "motion_graphics_or_text_card": 0,
+    "talking_head": 0,
+    "chart_or_numbers_graphic": 0,
+    "other": 0
+   },
+   "motion_types": [
+    "zoom in",
+    "panning",
+    "graphic overlay",
+    "cut"
+   ],
+   "captions": {
+    "present": true,
+    "style": "yellow bold text on translucent dark rounded pill",
+    "position": "lower third",
+    "words_per_caption_avg": 3.6,
+    "highlight_active_word": false,
+    "font_look": "bold sans-serif",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "human",
+    "voice_gender": "male",
+    "words_per_minute": 157,
+    "background_music": true,
+    "sfx_density": "low",
+    "pace_changes": "steady informative delivery"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 2,
+    "charts": 0,
+    "logos_shown": 2,
+    "notes": "Channel watermark logo and car side-profile line diagram overlay shown"
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 5.4,
+     "role": "hook",
+     "what_happens": "Introduces the unique, polarizing rear window and trunk design of the Megane II Hatchback."
+    },
+    {
+     "t_start": 5.4,
+     "t_end": 9.6,
+     "role": "setup",
+     "what_happens": "Shows how the press called it 'bustleback' while locals in Turkey nicknamed it 'ütü kasa' (flat iron body)."
+    },
+    {
+     "t_start": 9.6,
+     "t_end": 17.6,
+     "role": "escalation",
+     "what_happens": "Explains that 90s rival hatchbacks had sloping rear roofs that sacrificed passenger rear headroom."
+    },
+    {
+     "t_start": 17.6,
+     "t_end": 24.87,
+     "role": "payoff",
+     "what_happens": "Demonstrates with diagrams how Megane II's upright rear glass maximized rear headroom and expanded trunk access."
+    }
+   ],
+   "ending": {
+    "type": "summary",
+    "text": "hem de bagaj yükleme ağzı genişledi."
+   },
+   "strengths": [
+    "Clear engineering problem-solution storytelling answering a common curiosity",
+    "Humorous visual comparison to an iron matches local automotive culture",
+    "Clean visual diagram effectively proves the functional benefit"
+   ],
+   "weaknesses": [
+    "Abrupt ending without call-to-action or outro",
+    "First cut occurs late (past 2.5s) which can reduce ultra-fast swipe retention"
+   ],
+   "retention_devices": [
+    "Visual side-by-side iron vs car comparison",
+    "Diagram overlay showing roofline geometry",
+    "Curiosity gap about why a controversial car was styled that way"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 2764,
+   "candidatesTokenCount": 958,
+   "totalTokenCount": 4788,
+   "promptTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    },
+    {
+     "modality": "VIDEO",
+     "tokenCount": 2266
+    }
+   ],
+   "thoughtsTokenCount": 1066,
+   "serviceTier": "standard"
+  }
+ },
+ {
+  "id": "JveiQvS2shY",
+  "analysis": {
+   "duration_sec": 54.8,
+   "language": "other",
+   "hook": {
+    "first_3s_text_or_speech": "Matlab Priyanka Chopra par aisa kitna karza ho gaya tha ki apna sadhe char hazar crore ka brand Ambani ko bechna pada",
+    "type": "question",
+    "has_onscreen_text_in_first_second": false
+   },
+   "cuts": {
+    "total_cuts": 32,
+    "avg_seconds_per_cut": 1.71,
+    "cuts_in_first_5s": 4
+   },
+   "visual_types": {
+    "real_photo": 5,
+    "stock_or_b_roll_video": 48,
+    "screen_recording": 0,
+    "ai_or_illustration": 18,
+    "motion_graphics_or_text_card": 4,
+    "talking_head": 25,
+    "chart_or_numbers_graphic": 0,
+    "other": 0
+   },
+   "motion_types": [
+    "rapid pacing",
+    "talking head gestures",
+    "b-roll cuts",
+    "slow zoom"
+   ],
+   "captions": {
+    "present": false,
+    "style": "none",
+    "position": "center",
+    "words_per_caption_avg": 0,
+    "highlight_active_word": false,
+    "font_look": "bold sans-serif keyword popups only",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "human",
+    "voice_gender": "male",
+    "words_per_minute": 178,
+    "background_music": true,
+    "sfx_density": "low",
+    "pace_changes": "steady energetic storytelling cadence"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 1,
+    "charts": 0,
+    "logos_shown": 2,
+    "notes": "Text callout for '4500 Cr.' and brand logos like 'Anomaly' and 'Maesa' appear on screen."
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 5.8,
+     "role": "hook",
+     "what_happens": "Speaker questions why Priyanka Chopra allegedly sold her 4,500 crore brand to Ambani due to debt rumors."
+    },
+    {
+     "t_start": 5.8,
+     "t_end": 21.5,
+     "role": "setup",
+     "what_happens": "Details how Anomaly was founded, its eco-friendly vegan proposition, and how it outperformed Kylie Jenner's brand."
+    },
+    {
+     "t_start": 21.5,
+     "t_end": 37.0,
+     "role": "escalation",
+     "what_happens": "Raises the core question of why she sold despite huge success, introducing her incubator partner Maesa and their equity structure."
+    },
+    {
+     "t_start": 37.0,
+     "t_end": 47.0,
+     "role": "turn",
+     "what_happens": "Explains Maesa's playbook of building brands, handling operations, and planning calculated buyout exits at peak valuation."
+    },
+    {
+     "t_start": 47.0,
+     "t_end": 54.8,
+     "role": "payoff",
+     "what_happens": "Reveals that Priyanka was the face and creative director while Maesa managed operations and orchestrated the exit strategy."
+    }
+   ],
+   "ending": {
+    "type": "summary",
+    "text": "Baki backend ka sara operation Maesa sambhalti thi."
+   },
+   "strengths": [
+    "Strong clickbait-style question hook leveraging major celebrity names (Priyanka Chopra, Ambani)",
+    "Fast visual pacing with dynamic B-roll and talking head intercuts preventing visual fatigue",
+    "Clear, simplified breakdown of a complex business model (brand incubator buyout strategy)"
+   ],
+   "weaknesses": [
+    "Absence of full synced captions reduces accessibility for silent viewing",
+    "Abrupt ending without an explicit call-to-action or looping structure"
+   ],
+   "retention_devices": [
+    "curiosity gap in hook (debt rumor vs business strategy)",
+    "comparative benchmarks (Kylie Jenner mention)",
+    "keyword highlight overlays on key business terms"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 5423,
+   "candidatesTokenCount": 1077,
+   "totalTokenCount": 7536,
+   "promptTokensDetails": [
+    {
+     "modality": "VIDEO",
+     "tokenCount": 4925
+    },
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    }
+   ],
+   "thoughtsTokenCount": 1036,
+   "serviceTier": "standard"
+  }
+ },
+ {
+  "id": "ShpLllN_G84",
+  "analysis": {
+   "duration_sec": 34.0,
+   "language": "other",
+   "hook": {
+    "first_3s_text_or_speech": "Sirf Gen Z ko target karne ke chakkar mein inhone apni 100 saal purani pehchan daav pe laga di",
+    "type": "shocking_claim",
+    "has_onscreen_text_in_first_second": false
+   },
+   "cuts": {
+    "total_cuts": 20,
+    "avg_seconds_per_cut": 1.7,
+    "cuts_in_first_5s": 2
+   },
+   "visual_types": {
+    "real_photo": 0.0,
+    "stock_or_b_roll_video": 35.0,
+    "screen_recording": 10.0,
+    "ai_or_illustration": 0.0,
+    "motion_graphics_or_text_card": 5.0,
+    "talking_head": 50.0,
+    "chart_or_numbers_graphic": 0.0,
+    "other": 0.0
+   },
+   "motion_types": [
+    "split_screen",
+    "fast_cutting",
+    "hand_gestures",
+    "zoom_in"
+   ],
+   "captions": {
+    "present": false,
+    "style": "none",
+    "position": "none",
+    "words_per_caption_avg": 0,
+    "highlight_active_word": false,
+    "font_look": "none",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "human",
+    "voice_gender": "male",
+    "words_per_minute": 168,
+    "background_music": true,
+    "sfx_density": "low",
+    "pace_changes": "steady energetic narration"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 2,
+    "charts": 0,
+    "logos_shown": 3,
+    "notes": "Features Jaguar classic and new logos, Elon Musk tweet screenshot, and news headlines."
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 4.5,
+     "role": "hook",
+     "what_happens": "Speaker introduces how Jaguar sacrificed 100 years of heritage trying to cater to Gen Z."
+    },
+    {
+     "t_start": 4.5,
+     "t_end": 12.0,
+     "role": "setup",
+     "what_happens": "Details the rebranding: ditching the iconic leaping cat logo for a simplistic wordmark."
+    },
+    {
+     "t_start": 12.0,
+     "t_end": 22.0,
+     "role": "escalation",
+     "what_happens": "Critiques the controversial ad campaign lacking cars and quotes Elon Musk's viral mocking tweet."
+    },
+    {
+     "t_start": 22.0,
+     "t_end": 30.5,
+     "role": "payoff",
+     "what_happens": "Reveals the disastrous sales outcome: discontinuation of models and only 49 cars sold in Europe."
+    },
+    {
+     "t_start": 30.5,
+     "t_end": 34.0,
+     "role": "cta",
+     "what_happens": "Concludes by naming the phenomenon the 'echo chamber effect' with an on-screen subscribe animation."
+    }
+   ],
+   "ending": {
+    "type": "summary",
+    "text": "Isi ko kehte hain echo chamber effect."
+   },
+   "strengths": [
+    "High topical relevance tapping into a globally trending corporate rebranding controversy",
+    "Effective split-screen layout pairing dynamic b-roll/evidence with engaging presenter delivery",
+    "Punchy pacing with concrete proof points like tweets and sales statistics"
+   ],
+   "weaknesses": [
+    "Lack of animated subtitles makes it less engaging on mute",
+    "High visual density in the top frame can feel slightly crowded on mobile"
+   ],
+   "retention_devices": [
+    "meme insert reaction",
+    "controversial news headline reveal",
+    "tweet pop-up by high-profile figure (Elon Musk)",
+    "rapid b-roll switching"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 3588,
+   "candidatesTokenCount": 1045,
+   "totalTokenCount": 5828,
+   "promptTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    },
+    {
+     "modality": "VIDEO",
+     "tokenCount": 3090
+    }
+   ],
+   "thoughtsTokenCount": 1195,
+   "serviceTier": "standard"
+  }
+ },
+ {
+  "id": "qM8TFE1DtJc",
+  "analysis": {
+   "duration_sec": 26.63,
+   "language": "other",
+   "hook": {
+    "first_3s_text_or_speech": "1942 mein BM Birla ne shuru ki Hindustan Motors",
+    "type": "story_start",
+    "has_onscreen_text_in_first_second": false
+   },
+   "cuts": {
+    "total_cuts": 16,
+    "avg_seconds_per_cut": 1.66,
+    "cuts_in_first_5s": 3
+   },
+   "visual_types": {
+    "real_photo": 4,
+    "stock_or_b_roll_video": 0,
+    "screen_recording": 0,
+    "ai_or_illustration": 96,
+    "motion_graphics_or_text_card": 0,
+    "talking_head": 0,
+    "chart_or_numbers_graphic": 0,
+    "other": 0
+   },
+   "motion_types": [
+    "2D animation",
+    "character animation",
+    "camera zoom in",
+    "pan",
+    "parallax scroll"
+   ],
+   "captions": {
+    "present": false,
+    "style": "none",
+    "position": "none",
+    "words_per_caption_avg": 0,
+    "highlight_active_word": false,
+    "font_look": "none",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "human",
+    "voice_gender": "male",
+    "words_per_minute": 182,
+    "background_music": true,
+    "sfx_density": "medium",
+    "pace_changes": "steady, energetic storytelling pace"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 2,
+    "charts": 0,
+    "logos_shown": 2,
+    "notes": "Hindustan Motors logo animation at 0:02, final title card shows 1942 -> 2014 dates and HM logo"
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 4.1,
+     "role": "hook",
+     "what_happens": "Establishment of Hindustan Motors by B.M. Birla in 1942 as India's first indigenous car company."
+    },
+    {
+     "t_start": 4.1,
+     "t_end": 12.5,
+     "role": "setup",
+     "what_happens": "Depicting factory scale, 22,000 workers, 56-year reign of Ambassador taxi and VIP status."
+    },
+    {
+     "t_start": 12.5,
+     "t_end": 16.7,
+     "role": "escalation",
+     "what_happens": "Cash crunch, declining demand, leading to production halting on May 24, 2014."
+    },
+    {
+     "t_start": 16.7,
+     "t_end": 24.3,
+     "role": "turn",
+     "what_happens": "Brand sold to Peugeot for 80 crore in 2017, factory land reclaimed in 2025, factory locked."
+    },
+    {
+     "t_start": 24.3,
+     "t_end": 26.63,
+     "role": "payoff",
+     "what_happens": "Moral lesson delivered: You can't run a business relying only on legacy/old fame."
+    }
+   ],
+   "ending": {
+    "type": "summary",
+    "text": "Sirf puraane naam ke bharose business nahi chalta."
+   },
+   "strengths": [
+    "High quality custom 2D animated illustrations matching narration closely",
+    "Crisp, clear storytelling with a strong business moral takeaway",
+    "Effective pacing keeping viewer engaged through rapid visual changes"
+   ],
+   "weaknesses": [
+    "No on-screen subtitles/captions, hurting silent viewers",
+    "No explicit CTA for subscription/engagement"
+   ],
+   "retention_devices": [
+    "rapid cut pacing under 2 seconds per scene",
+    "continuous visual narrative arc",
+    "nostalgia trigger with Ambassador car"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 2947,
+   "candidatesTokenCount": 1044,
+   "totalTokenCount": 3991,
+   "promptTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    },
+    {
+     "modality": "VIDEO",
+     "tokenCount": 2449
+    }
+   ],
+   "serviceTier": "standard"
+  }
+ },
+ {
+  "id": "FPG7xdjd_cQ",
+  "analysis": {
+   "duration_sec": 74.6,
+   "language": "other",
+   "hook": {
+    "first_3s_text_or_speech": "Matlab is doodh ke brand ne Amul ki aisi kamar todi hai na",
+    "type": "shocking_claim",
+    "has_onscreen_text_in_first_second": true
+   },
+   "cuts": {
+    "total_cuts": 46,
+    "avg_seconds_per_cut": 1.62,
+    "cuts_in_first_5s": 4
+   },
+   "visual_types": {
+    "real_photo": 4,
+    "stock_or_b_roll_video": 48,
+    "screen_recording": 0,
+    "ai_or_illustration": 0,
+    "motion_graphics_or_text_card": 2,
+    "talking_head": 46,
+    "chart_or_numbers_graphic": 0,
+    "other": 0
+   },
+   "motion_types": [
+    "rapid b-roll switching",
+    "talking head gestures",
+    "split-screen multi-feed"
+   ],
+   "captions": {
+    "present": true,
+    "style": "intermittent bottom subtitle banner for select quotes/facts",
+    "position": "middle_or_bottom",
+    "words_per_caption_avg": 7.2,
+    "highlight_active_word": false,
+    "font_look": "clean sans-serif white on translucent dark box",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "human",
+    "voice_gender": "male",
+    "words_per_minute": 178,
+    "background_music": true,
+    "sfx_density": "low",
+    "pace_changes": "consistently fast and urgent storytelling"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 1,
+    "charts": 0,
+    "logos_shown": 2,
+    "notes": "Amul and Country Delight branding and logos displayed throughout packaging b-roll."
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 6.5,
+     "role": "hook",
+     "what_happens": "Presenter makes a bold, dramatic claim that a rival milk brand shattered Amul's dominance in India."
+    },
+    {
+     "t_start": 6.5,
+     "t_end": 26.0,
+     "role": "setup",
+     "what_happens": "Introduces the founders from IIM Indore who identified the delay and freshness decay in packaged milk delivery."
+    },
+    {
+     "t_start": 26.0,
+     "t_end": 40.0,
+     "role": "escalation",
+     "what_happens": "Country Delight is launched, cutting middlemen and sourcing directly from farmers."
+    },
+    {
+     "t_start": 40.0,
+     "t_end": 58.5,
+     "role": "turn",
+     "what_happens": "Explains customer skepticism regarding adulteration and the high 2x price tag."
+    },
+    {
+     "t_start": 58.5,
+     "t_end": 70.0,
+     "role": "payoff",
+     "what_happens": "Reveals the key marketing strategy: distributing a free home milk testing kit to build trust."
+    },
+    {
+     "t_start": 70.0,
+     "t_end": 74.6,
+     "role": "payoff",
+     "what_happens": "Concludes how the testing kit won consumer trust and challenged established dairy giants."
+    }
+   ],
+   "ending": {
+    "type": "summary",
+    "text": "...logon ka trust Amul ko chhodkar Country Delight par shift ho gaya."
+   },
+   "strengths": [
+    "Split-screen design ensures a talking head anchor while maintaining non-stop relevant b-roll above",
+    "Engaging case-study format structured around a problem-solution marketing hook",
+    "Fast speech delivery with strong vocal dynamics maintains viewer engagement"
+   ],
+   "weaknesses": [
+    "Lacks continuous synchronized full subtitles, missing sound-off viewers",
+    "Sensationalist hook slightly overstates market impact compared to actual market share data"
+   ],
+   "retention_devices": [
+    "curiosity gap regarding how a newcomer defeated market leader Amul",
+    "split-screen dual visual flow preventing visual fatigue",
+    "fast cut rate averaging under 2 seconds"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 7238,
+   "candidatesTokenCount": 1113,
+   "totalTokenCount": 9695,
+   "promptTokensDetails": [
+    {
+     "modality": "VIDEO",
+     "tokenCount": 6740
+    },
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    }
+   ],
+   "thoughtsTokenCount": 1344,
+   "serviceTier": "standard"
+  }
+ }
+]

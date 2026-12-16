@@ -13,6 +13,7 @@ dependencies = []
 
 [project.scripts]
 anchor = "agent_anchor.cli:main"
+ytgrowth = "yt_growth.cli:main"
 
 [tool.setuptools]
-packages = ["agent_anchor"]
+packages = ["agent_anchor", "yt_growth"]

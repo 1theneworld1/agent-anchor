@@ -1,0 +1,125 @@
+[
+ {
+  "id": "IB5nHTYkmzo",
+  "analysis": {
+   "duration_sec": 47,
+   "language": "other",
+   "hook": {
+    "first_3s_text_or_speech": "Kasam se Shahid Kapoor se lekar Anushka Sharma tak sabke brand khatam ho chuke hain, keval Hrithik Roshan ko chhodke.",
+    "type": "shocking_claim",
+    "has_onscreen_text_in_first_second": false
+   },
+   "cuts": {
+    "total_cuts": 21,
+    "avg_seconds_per_cut": 2.2,
+    "cuts_in_first_5s": 3
+   },
+   "visual_types": {
+    "real_photo": 5,
+    "stock_or_b_roll_video": 45,
+    "screen_recording": 10,
+    "ai_or_illustration": 0,
+    "motion_graphics_or_text_card": 5,
+    "talking_head": 35,
+    "chart_or_numbers_graphic": 0,
+    "other": 0
+   },
+   "motion_types": [
+    "rapid cutting",
+    "zoom in",
+    "graphic popup",
+    "hand gestures"
+   ],
+   "captions": {
+    "present": false,
+    "style": "none",
+    "position": "none",
+    "words_per_caption_avg": 0,
+    "highlight_active_word": false,
+    "font_look": "none",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "human",
+    "voice_gender": "male",
+    "words_per_minute": 165,
+    "background_music": true,
+    "sfx_density": "low",
+    "pace_changes": "consistent energetic storytelling"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 6,
+    "charts": 0,
+    "logos_shown": 4,
+    "notes": "Shown financial clipping of 35.7 crore loss for 82E, 1500 crore revenue report for HRX, and price comparisons from Myntra"
+   },
+   "structure": [
+    {
+     "t_start": 0,
+     "t_end": 5.0,
+     "role": "hook",
+     "what_happens": "Speaker states all Bollywood celebrity brands failed except Hrithik Roshan's HRX."
+    },
+    {
+     "t_start": 5.0,
+     "t_end": 22.0,
+     "role": "escalation",
+     "what_happens": "Breaks down failed celebrity brands including Shahid Kapoor's Skult, Deepika's 82°E, Anushka's Nush, and Dhoni's Seven."
+    },
+    {
+     "t_start": 22.0,
+     "t_end": 33.0,
+     "role": "turn",
+     "what_happens": "Shows HRX crossed 1500 crore revenue and explains it relies on quality rather than just celebrity hype."
+    },
+    {
+     "t_start": 33.0,
+     "t_end": 42.0,
+     "role": "payoff",
+     "what_happens": "Highlights pricing strategy: other celebs overprice items, while HRX sells affordable workout gear starting at ₹400-500."
+    },
+    {
+     "t_start": 42.0,
+     "t_end": 47.0,
+     "role": "summary",
+     "what_happens": "Concludes that celebrity status alone cannot sustain a business without product quality."
+    }
+   ],
+   "ending": {
+    "type": "summary",
+    "text": "Dhandha keval celebrity naam ka thappa lagane se nahi chalta, balki quality bhi deni padti hai."
+   },
+   "strengths": [
+    "High curiosity hook referencing familiar celebrities",
+    "Concrete financial data and screenshots validate the claim",
+    "Fast pacing with seamless b-roll integration"
+   ],
+   "weaknesses": [
+    "Absence of subtitles reduces retention in sound-off viewing",
+    "No explicit call to action or engagement prompt at the end"
+   ],
+   "retention_devices": [
+    "celebrity recognition",
+    "price comparison contrast",
+    "news clip evidence verification"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 4694,
+   "candidatesTokenCount": 1042,
+   "totalTokenCount": 6618,
+   "promptTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    },
+    {
+     "modality": "VIDEO",
+     "tokenCount": 4196
+    }
+   ],
+   "thoughtsTokenCount": 882,
+   "serviceTier": "standard"
+  }
+ }
+]

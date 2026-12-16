@@ -1,0 +1,1261 @@
+[
+ {
+  "id": "bIYin_KRBno",
+  "analysis": {
+   "duration_sec": 50.4,
+   "language": "tr",
+   "hook": {
+    "first_3s_text_or_speech": "CZN BURAK MARKASINI KAYBETTİ - Dünyanın en çok takip edilen şefi bir video yayınlıyor...",
+    "type": "shocking_claim",
+    "has_onscreen_text_in_first_second": true
+   },
+   "cuts": {
+    "total_cuts": 20,
+    "avg_seconds_per_cut": 2.52,
+    "cuts_in_first_5s": 3
+   },
+   "visual_types": {
+    "real_photo": 25,
+    "stock_or_b_roll_video": 50,
+    "screen_recording": 10,
+    "ai_or_illustration": 0,
+    "motion_graphics_or_text_card": 10,
+    "talking_head": 5,
+    "chart_or_numbers_graphic": 0,
+    "other": 0
+   },
+   "motion_types": [
+    "digital zoom",
+    "slow pan",
+    "dynamic cuts",
+    "text pop-in"
+   ],
+   "captions": {
+    "present": true,
+    "style": "clean bottom uppercase subtitle with bold styling and subtle shadow",
+    "position": "bottom",
+    "words_per_caption_avg": 2.2,
+    "highlight_active_word": false,
+    "font_look": "bold sans-serif",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "human",
+    "voice_gender": "male",
+    "words_per_minute": 133,
+    "background_music": true,
+    "sfx_density": "low",
+    "pace_changes": "steady investigative narration with deliberate pauses for drama"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 4,
+    "charts": 0,
+    "logos_shown": 3,
+    "notes": "Large prominent graphic for '30.000 TL', branch count '9 ÜLKE 10 ŞUBE', and video thumbnail card at the end."
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 3.5,
+     "role": "hook",
+     "what_happens": "High-contrast hook showing CZN Burak and Dubai announcement stating severed ties."
+    },
+    {
+     "t_start": 3.5,
+     "t_end": 20.2,
+     "role": "setup",
+     "what_happens": "Explains that partner company claimed sole ownership of international branches and kept restaurants open."
+    },
+    {
+     "t_start": 20.2,
+     "t_end": 33.5,
+     "role": "escalation",
+     "what_happens": "Pivots to courthouse testimony where Burak claimed an official monthly salary of only 30,000 TL."
+    },
+    {
+     "t_start": 33.5,
+     "t_end": 46.0,
+     "role": "turn",
+     "what_happens": "Reveals Burak is technically an employee on payroll with no shares in his father's company."
+    },
+    {
+     "t_start": 46.0,
+     "t_end": 50.4,
+     "role": "cta",
+     "what_happens": "Cliffhanger and call-to-action urging viewers to tap the related long-form video link below."
+    }
+   ],
+   "ending": {
+    "type": "cta",
+    "text": "Bu cümleyi aklınızda tutun, çünkü hikâyenin cevabı bu cümlede. Alttaki videoya dokun."
+   },
+   "strengths": [
+    "Strong celebrity tabloid hook that creates immediate curiosity",
+    "Excellent pacing of narrative drops (from Dubai drama to court salary testimony)",
+    "Seamless funnel to long-form video via related video CTA banner"
+   ],
+   "weaknesses": [
+    "Does not conclude the story within the Short itself, relying on an unresolved cliffhanger",
+    "Very brief random Fall Guys gameplay clip at 0:22 feels out of context with the serious tone"
+   ],
+   "retention_devices": [
+    "Persistent static top banner: CZN BURAK MARKASINI KAYBETTİ",
+    "Frequent B-roll changes every 2 seconds",
+    "Curiosity gaps created by highlighting surprising financial numbers (30.000 TL)"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 5058,
+   "candidatesTokenCount": 1045,
+   "totalTokenCount": 7343,
+   "promptTokensDetails": [
+    {
+     "modality": "VIDEO",
+     "tokenCount": 4560
+    },
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    }
+   ],
+   "thoughtsTokenCount": 1240,
+   "serviceTier": "standard"
+  }
+ },
+ {
+  "id": "1Y-BPrFJwpI",
+  "analysis": {
+   "duration_sec": 24.0,
+   "language": "tr",
+   "hook": {
+    "first_3s_text_or_speech": "Sağlamlığıyla dillere destan olan Nokia neden battı?",
+    "type": "question",
+    "has_onscreen_text_in_first_second": true
+   },
+   "cuts": {
+    "total_cuts": 9,
+    "avg_seconds_per_cut": 2.4,
+    "cuts_in_first_5s": 2
+   },
+   "visual_types": {
+    "real_photo": 15,
+    "stock_or_b_roll_video": 38,
+    "screen_recording": 0,
+    "ai_or_illustration": 0,
+    "motion_graphics_or_text_card": 10,
+    "talking_head": 25,
+    "chart_or_numbers_graphic": 12,
+    "other": 0
+   },
+   "motion_types": [
+    "rapid cuts",
+    "zoom in",
+    "graphic overlays",
+    "subtle camera push"
+   ],
+   "captions": {
+    "present": true,
+    "style": "centered bold uppercase text with outline",
+    "position": "lower third",
+    "words_per_caption_avg": 2.5,
+    "highlight_active_word": false,
+    "font_look": "heavy sans-serif",
+    "uses_emoji": true
+   },
+   "audio": {
+    "voice": "human",
+    "voice_gender": "male",
+    "words_per_minute": 150,
+    "background_music": true,
+    "sfx_density": "medium",
+    "pace_changes": "consistent brisk pace with dramatic pause before the decline"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 2,
+    "charts": 1,
+    "logos_shown": 2,
+    "notes": "Shows 3310 meme, battery icon, and declining financial bar chart"
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 3.0,
+     "role": "hook",
+     "what_happens": "Presenter asks why the indestructible Nokia collapsed, showing Nokia 3310 memes."
+    },
+    {
+     "t_start": 3.0,
+     "t_end": 9.6,
+     "role": "setup",
+     "what_happens": "Recalls Nokia's legendary durability and week-long battery life."
+    },
+    {
+     "t_start": 9.6,
+     "t_end": 17.1,
+     "role": "turn",
+     "what_happens": "Shows Steve Jobs introducing the iPhone and Nokia executives dismissing touchscreens."
+    },
+    {
+     "t_start": 17.1,
+     "t_end": 21.2,
+     "role": "payoff",
+     "what_happens": "Explains how being late to Android destroyed Nokia within 7 years with a falling sales chart."
+    },
+    {
+     "t_start": 21.2,
+     "t_end": 24.0,
+     "role": "cta",
+     "what_happens": "Returns to talking head asking viewers whether Nokia can ever make a comeback."
+    }
+   ],
+   "ending": {
+    "type": "cta",
+    "text": "Peki sence Nokia geri dönebilir mi?"
+   },
+   "strengths": [
+    "Strong nostalgic appeal centered on the iconic Nokia 3310",
+    "Fast pacing with dynamic B-roll supporting every voiceover point",
+    "High-engagement closing question prompting viewer comments"
+   ],
+   "weaknesses": [
+    "Covers a very familiar business case study without novel insider details",
+    "Captions lack dynamic active-word color highlighting"
+   ],
+   "retention_devices": [
+    "nostalgia trigger (3310 memes)",
+    "quick visual switches every 1.5 to 3 seconds",
+    "open question hook and conclusion"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 2679,
+   "candidatesTokenCount": 997,
+   "totalTokenCount": 4879,
+   "promptTokensDetails": [
+    {
+     "modality": "VIDEO",
+     "tokenCount": 2181
+    },
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    }
+   ],
+   "thoughtsTokenCount": 1203,
+   "serviceTier": "standard"
+  }
+ },
+ {
+  "id": "ymxLkw_m66U",
+  "analysis": {
+   "duration_sec": 59.8,
+   "language": "en",
+   "hook": {
+    "first_3s_text_or_speech": "What happened to Toys \"R\" Us? Once the world's most popular toy store...",
+    "type": "question",
+    "has_onscreen_text_in_first_second": true
+   },
+   "cuts": {
+    "total_cuts": 33,
+    "avg_seconds_per_cut": 1.81,
+    "cuts_in_first_5s": 4
+   },
+   "visual_types": {
+    "real_photo": 15,
+    "stock_or_b_roll_video": 45,
+    "screen_recording": 10,
+    "ai_or_illustration": 15,
+    "motion_graphics_or_text_card": 15,
+    "talking_head": 0,
+    "chart_or_numbers_graphic": 0,
+    "other": 0
+   },
+   "motion_types": [
+    "rapid zoom in/out",
+    "sticker overlays",
+    "text pop-ups",
+    "motion panning",
+    "kinetic transitions"
+   ],
+   "captions": {
+    "present": true,
+    "style": "Bold uppercase sans-serif text with heavy dark stroke and yellow/color accent keywords",
+    "position": "center/lower-center",
+    "words_per_caption_avg": 2.5,
+    "highlight_active_word": false,
+    "font_look": "heavy sans-serif",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "human",
+    "voice_gender": "male",
+    "words_per_minute": 142,
+    "background_music": true,
+    "sfx_density": "medium",
+    "pace_changes": "steady, urgent storytelling pace"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 8,
+    "charts": 0,
+    "logos_shown": 5,
+    "notes": "Large bold numbers highlighting years, store counts, and monetary amounts ($50M, $6.6B) alongside well-known brand logos"
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 12.0,
+     "role": "hook",
+     "what_happens": "Uses disaster girl meme and map visual to frame the dramatic fall of Toys \"R\" Us from 1,300 stores to bankruptcy, introducing Amazon as the culprit."
+    },
+    {
+     "t_start": 12.0,
+     "t_end": 36.5,
+     "role": "setup",
+     "what_happens": "Explains the fatal 10-year exclusive partnership signed in 2000, Amazon breaking exclusivity, and the ensuing legal battle."
+    },
+    {
+     "t_start": 36.5,
+     "t_end": 49.5,
+     "role": "escalation",
+     "what_happens": "Reveals the fallout: no independent web presence, leaving them exposed to being crushed by Walmart, Target, and online competitors."
+    },
+    {
+     "t_start": 49.5,
+     "t_end": 59.8,
+     "role": "payoff",
+     "what_happens": "Covers their potential resurrection from bankruptcy with plans to open 24 new physical stores over the next 2 years."
+    }
+   ],
+   "ending": {
+    "type": "summary",
+    "text": "Over the next 2 years."
+   },
+   "strengths": [
+    "Compelling business case study told in under 60 seconds",
+    "Meme hook combined with nostalgic subject matter instantly grabs attention",
+    "Fast cut rate (under 2 seconds per cut) prevents visual fatigue"
+   ],
+   "weaknesses": [
+    "No closing call to action or engagement prompt to encourage comments",
+    "Historical archival footage has varying aspect ratios and resolutions"
+   ],
+   "retention_devices": [
+    "Familiar meme format in opening frame",
+    "Nostalgia hook with Toys \"R\" Us and Geoffrey the Giraffe",
+    "Villain vs victim narrative dynamic (Amazon vs Toys \"R\" Us)",
+    "Consistent on-screen text highlights"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 5864,
+   "candidatesTokenCount": 1070,
+   "totalTokenCount": 8308,
+   "promptTokensDetails": [
+    {
+     "modality": "VIDEO",
+     "tokenCount": 5366
+    },
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    }
+   ],
+   "thoughtsTokenCount": 1374,
+   "serviceTier": "standard"
+  }
+ },
+ {
+  "id": "FxmZAH3vWLs",
+  "analysis": {
+   "duration_sec": 48.3,
+   "language": "en",
+   "hook": {
+    "first_3s_text_or_speech": "Harbor Freight thinks we're suckers and can't tell the difference between these jack stands.",
+    "type": "shocking_claim",
+    "has_onscreen_text_in_first_second": false
+   },
+   "cuts": {
+    "total_cuts": 18,
+    "avg_seconds_per_cut": 2.68,
+    "cuts_in_first_5s": 1
+   },
+   "visual_types": {
+    "real_photo": 15,
+    "stock_or_b_roll_video": 65,
+    "screen_recording": 20,
+    "ai_or_illustration": 0,
+    "motion_graphics_or_text_card": 0,
+    "talking_head": 0,
+    "chart_or_numbers_graphic": 0,
+    "other": 0
+   },
+   "motion_types": [
+    "slow pan",
+    "live-action comparison demo",
+    "scroll capture",
+    "static overlays"
+   ],
+   "captions": {
+    "present": false,
+    "style": "none",
+    "position": "none",
+    "words_per_caption_avg": 0,
+    "highlight_active_word": false,
+    "font_look": "none",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "human",
+    "voice_gender": "male",
+    "words_per_minute": 155,
+    "background_music": false,
+    "sfx_density": "none",
+    "pace_changes": "consistent deliberate pacing"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 14,
+    "charts": 0,
+    "logos_shown": 2,
+    "notes": "Red arrows, circles, and measurement highlights point to product specs, weights, SKUs, and tape measures."
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 5.0,
+     "role": "hook",
+     "what_happens": "Presenter accuses Harbor Freight of assuming customers can't tell differences between Daytona jack stands."
+    },
+    {
+     "t_start": 5.0,
+     "t_end": 10.0,
+     "role": "setup",
+     "what_happens": "Shows that one stand is a great value while the other is a rip-off despite identical appearance."
+    },
+    {
+     "t_start": 10.0,
+     "t_end": 20.8,
+     "role": "escalation",
+     "what_happens": "Points out packaging discrepancies, same sale price, and exact same SKU numbers on different versions."
+    },
+    {
+     "t_start": 20.8,
+     "t_end": 31.5,
+     "role": "escalation",
+     "what_happens": "Side-by-side physical inspection revealing differences in casting quality, thickness, and base stability."
+    },
+    {
+     "t_start": 31.5,
+     "t_end": 43.5,
+     "role": "turn",
+     "what_happens": "Explains how identical SKUs create a loophole for returning inferior versions instead of heavy-duty ones."
+    },
+    {
+     "t_start": 43.5,
+     "t_end": 48.3,
+     "role": "payoff",
+     "what_happens": "Concludes by questioning who the real sucker is, looping back to the opening statement."
+    }
+   ],
+   "ending": {
+    "type": "loop",
+    "text": "Who's the sucker now?"
+   },
+   "strengths": [
+    "Compelling consumer watchdog hook that sparks immediate curiosity and outrage",
+    "Concrete visual evidence and side-by-side comparison proof rather than vague claims",
+    "Smooth narrative flow leading to a clever return loophole payoff"
+   ],
+   "weaknesses": [
+    "Absence of open captions limits accessibility for silent viewers on mobile feeds",
+    "Lack of background music makes the video feel dry/raw"
+   ],
+   "retention_devices": [
+    "red highlight arrows and circles",
+    "tactile demonstration of wobbly vs stable parts",
+    "loop ending tying directly to the hook"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 4880,
+   "candidatesTokenCount": 1079,
+   "totalTokenCount": 6560,
+   "promptTokensDetails": [
+    {
+     "modality": "VIDEO",
+     "tokenCount": 4382
+    },
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    }
+   ],
+   "thoughtsTokenCount": 601,
+   "serviceTier": "standard"
+  }
+ },
+ {
+  "id": "3RJCsKU8exI",
+  "analysis": {
+   "duration_sec": 38.3,
+   "language": "other",
+   "hook": {
+    "first_3s_text_or_speech": "इसलिए कहते हैं कोई चीज इतनी सस्ती मत लॉन्च करो कि बात लोगों की ईगो पे आ जाए",
+    "type": "shocking_claim",
+    "has_onscreen_text_in_first_second": true
+   },
+   "cuts": {
+    "total_cuts": 22,
+    "avg_seconds_per_cut": 1.74,
+    "cuts_in_first_5s": 4
+   },
+   "visual_types": {
+    "real_photo": 10,
+    "stock_or_b_roll_video": 45,
+    "screen_recording": 0,
+    "ai_or_illustration": 5,
+    "motion_graphics_or_text_card": 10,
+    "talking_head": 30,
+    "chart_or_numbers_graphic": 0,
+    "other": 0
+   },
+   "motion_types": [
+    "rapid cuts",
+    "talking head gestures",
+    "b-roll montage",
+    "text wipe animation",
+    "camera panning"
+   ],
+   "captions": {
+    "present": false,
+    "style": "none",
+    "position": "none",
+    "words_per_caption_avg": 0,
+    "highlight_active_word": false,
+    "font_look": "none",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "human",
+    "voice_gender": "male",
+    "words_per_minute": 172,
+    "background_music": true,
+    "sfx_density": "medium",
+    "pace_changes": "consistent high-energy fast delivery"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 4,
+    "charts": 0,
+    "logos_shown": 2,
+    "notes": "Shows price figures (₹90,000, ₹1 LAKH) and Tata logo."
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 4.5,
+     "role": "hook",
+     "what_happens": "Presenter delivers provocative claim about pricing triggering ego, paired with clickbait visual cutaways."
+    },
+    {
+     "t_start": 4.5,
+     "t_end": 14.8,
+     "role": "setup",
+     "what_happens": "Introduces Tata Nano's vision to be an affordable car for middle-class and poor families."
+    },
+    {
+     "t_start": 14.8,
+     "t_end": 21.0,
+     "role": "escalation",
+     "what_happens": "Highlights the aggressive pricing at just 1 Lakh rupees."
+    },
+    {
+     "t_start": 21.0,
+     "t_end": 34.5,
+     "role": "turn",
+     "what_happens": "Reveals the fatal marketing flaw: advertising it as 'cheapest' rather than 'affordable', causing status-conscious consumers to reject it."
+    },
+    {
+     "t_start": 34.5,
+     "t_end": 37.0,
+     "role": "payoff",
+     "what_happens": "Concludes why the car ultimately flopped in the market."
+    },
+    {
+     "t_start": 37.0,
+     "t_end": 38.3,
+     "role": "cta",
+     "what_happens": "Quick verbal CTA to follow."
+    }
+   ],
+   "ending": {
+    "type": "cta",
+    "text": "बाकी फॉलो कर लो"
+   },
+   "strengths": [
+    "Clear, relatable business case study angle",
+    "Fast pacing keeps viewer engaged without dead air",
+    "Visual aids directly support the marketing terminology contrast ('affordable' vs 'cheapest')"
+   ],
+   "weaknesses": [
+    "Random unrelated tire-frying clip in hook feels overly clickbait",
+    "Lack of full subtitle captions hurts sound-off viewing retention"
+   ],
+   "retention_devices": [
+    "Contrasting text graphic comparison ('Affordable' crossed out to 'Cheapest')",
+    "Thought bubble popups showing consumer psychology",
+    "Rapid cutting back and forth between speaker and context visuals"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 3971,
+   "candidatesTokenCount": 1074,
+   "totalTokenCount": 5625,
+   "promptTokensDetails": [
+    {
+     "modality": "VIDEO",
+     "tokenCount": 3473
+    },
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    }
+   ],
+   "thoughtsTokenCount": 580,
+   "serviceTier": "standard"
+  }
+ },
+ {
+  "id": "jGEdTXfq3oA",
+  "analysis": {
+   "duration_sec": 56.5,
+   "language": "other",
+   "hook": {
+    "first_3s_text_or_speech": "Socho wo brand fail ho gaya jis par Sharks ne sabse zyada trust kiya tha",
+    "type": "shocking_claim",
+    "has_onscreen_text_in_first_second": true
+   },
+   "cuts": {
+    "total_cuts": 24,
+    "avg_seconds_per_cut": 2.35,
+    "cuts_in_first_5s": 2
+   },
+   "visual_types": {
+    "real_photo": 20,
+    "stock_or_b_roll_video": 25,
+    "screen_recording": 0,
+    "ai_or_illustration": 10,
+    "motion_graphics_or_text_card": 10,
+    "talking_head": 35,
+    "chart_or_numbers_graphic": 0,
+    "other": 0
+   },
+   "motion_types": [
+    "split_screen",
+    "zoom_in",
+    "text_pop",
+    "fast_panning"
+   ],
+   "captions": {
+    "present": true,
+    "style": "yellow highlight banner with black text",
+    "position": "middle_bottom",
+    "words_per_caption_avg": 4.5,
+    "highlight_active_word": false,
+    "font_look": "bold sans-serif",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "human",
+    "voice_gender": "male",
+    "words_per_minute": 165,
+    "background_music": true,
+    "sfx_density": "medium",
+    "pace_changes": "consistent energetic narrative delivery with emphatic pauses"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 6,
+    "charts": 0,
+    "logos_shown": 2,
+    "notes": "Key metrics highlighted like ₹2, ₹20, Tier 2 & Tier 3, 40-50%, ₹8 Crore, and ₹6 Crore."
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 5.0,
+     "role": "hook",
+     "what_happens": "States that the first all-shark funded brand Skippi has failed."
+    },
+    {
+     "t_start": 5.0,
+     "t_end": 18.0,
+     "role": "setup",
+     "what_happens": "Explains product premise: premium ₹20 ice popsicle versus traditional ₹2 street popsicle with high margins."
+    },
+    {
+     "t_start": 18.0,
+     "t_end": 39.0,
+     "role": "escalation",
+     "what_happens": "Explains strategic flaw of expanding to tier 2 and tier 3 cities where electricity shortages caused products to melt and expire."
+    },
+    {
+     "t_start": 39.0,
+     "t_end": 51.0,
+     "role": "payoff",
+     "what_happens": "Highlights overspending on marketing, eroding margins, and revenue collapsing to ₹8 Crore with a ₹6 Crore loss."
+    },
+    {
+     "t_start": 51.0,
+     "t_end": 56.5,
+     "role": "cta",
+     "what_happens": "Asks viewers what advice they would give the founders if they were a Shark, followed by subscribe animation."
+    }
+   ],
+   "ending": {
+    "type": "cta",
+    "text": "Comments me zaroor batana."
+   },
+   "strengths": [
+    "Strong split-screen visual storytelling combining Shark Tank footage with real-world context",
+    "Clear business breakdown with relatable pain points (cold storage, pricing disparity in small towns)",
+    "Punchy pacing with clear financial data validation at the end"
+   ],
+   "weaknesses": [
+    "Split screen throughout can cause visual fatigue and clutter",
+    "Financial screenshot snippet at the end passes by too quickly to read"
+   ],
+   "retention_devices": [
+    "Curiosity gap about how an all-Shark funded brand failed",
+    "Visual contrast between ₹2 local pops and ₹20 premium pops",
+    "Interactive question prompt at the conclusion"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 5598,
+   "candidatesTokenCount": 1066,
+   "totalTokenCount": 7831,
+   "promptTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    },
+    {
+     "modality": "VIDEO",
+     "tokenCount": 5100
+    }
+   ],
+   "thoughtsTokenCount": 1167,
+   "serviceTier": "standard"
+  }
+ },
+ {
+  "id": "bHegmzNiPwE",
+  "analysis": {
+   "duration_sec": 42.5,
+   "language": "other",
+   "hook": {
+    "first_3s_text_or_speech": "Indian companies jo ek time pe bohot famous thi lekin aaj wo barbad ho chuki hain",
+    "type": "shocking_claim",
+    "has_onscreen_text_in_first_second": false
+   },
+   "cuts": {
+    "total_cuts": 20,
+    "avg_seconds_per_cut": 2.1,
+    "cuts_in_first_5s": 4
+   },
+   "visual_types": {
+    "real_photo": 12,
+    "stock_or_b_roll_video": 15,
+    "screen_recording": 0,
+    "ai_or_illustration": 0,
+    "motion_graphics_or_text_card": 35,
+    "talking_head": 28,
+    "chart_or_numbers_graphic": 10,
+    "other": 0
+   },
+   "motion_types": [
+    "rapid camera zooms",
+    "smooth 3D phone model rotations",
+    "pin drop map animation",
+    "counter ticker animation",
+    "timeline line trace"
+   ],
+   "captions": {
+    "present": false,
+    "style": "none",
+    "position": "none",
+    "words_per_caption_avg": 0,
+    "highlight_active_word": false,
+    "font_look": "none",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "human",
+    "voice_gender": "male",
+    "words_per_minute": 170,
+    "background_music": true,
+    "sfx_density": "high",
+    "pace_changes": "consistently brisk storytelling cadence with hard sound-effect punctuation"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 6,
+    "charts": 1,
+    "logos_shown": 4,
+    "notes": "Includes timeline milestone years (2000, 2012, 2014), battery life counter (30 Days), 4G badge, and financial valuation ticker."
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 3.5,
+     "role": "hook",
+     "what_happens": "Teases collapsed Indian giants using portraits of top business figures transitioning to a retro TV graphic."
+    },
+    {
+     "t_start": 3.5,
+     "t_end": 16.5,
+     "role": "setup",
+     "what_happens": "Explains Micromax's origin in 2000, rapid rise beating Samsung in 2014, and massive consumer popularity due to cheap battery life."
+    },
+    {
+     "t_start": 16.5,
+     "t_end": 26.0,
+     "role": "escalation",
+     "what_happens": "Reveals their business model flaw: white-labeling cheap Chinese phones from Gionee and Coolpad with a Micromax badge."
+    },
+    {
+     "t_start": 26.0,
+     "t_end": 36.5,
+     "role": "turn",
+     "what_happens": "The disruption: Jio launches 4G leaving Micromax stuck with 3G inventory, followed by Chinese competitors Xiaomi and Vivo taking over."
+    },
+    {
+     "t_start": 36.5,
+     "t_end": 42.5,
+     "role": "payoff",
+     "what_happens": "Highlights the fall from a ₹21,000+ crore valuation down to zero phones produced."
+    }
+   ],
+   "ending": {
+    "type": "summary",
+    "text": "aaj usne phones banana hi band kar diye hain"
+   },
+   "strengths": [
+    "High visual variety alternating between presenter and custom 3D motion graphics",
+    "Clean narrative arc explaining rise, business flaw, and downfall within 40 seconds",
+    "Dense, punchy sound design matching visual transitions"
+   ],
+   "weaknesses": [
+    "Lacks auto-captions/subtitles, reducing accessibility for muted playback",
+    "Hook visuals initially display Ambani and Adani even though the topic focuses exclusively on Micromax"
+   ],
+   "retention_devices": [
+    "Fast cut rhythm averaging every ~2 seconds",
+    "Numbers ticker animation for company valuation",
+    "Engaging animated breakdown of phone specs and supply chain"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 4326,
+   "candidatesTokenCount": 1104,
+   "totalTokenCount": 6613,
+   "promptTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    },
+    {
+     "modality": "VIDEO",
+     "tokenCount": 3828
+    }
+   ],
+   "thoughtsTokenCount": 1183,
+   "serviceTier": "standard"
+  }
+ },
+ {
+  "id": "2ZXvZa61xY8",
+  "analysis": {
+   "duration_sec": 74.93,
+   "language": "other",
+   "hook": {
+    "first_3s_text_or_speech": "Kaise PepsiCo ne is Indian chips brand ko ek baar nahi balki do baar khatam karne ki koshish ki",
+    "type": "shocking_claim",
+    "has_onscreen_text_in_first_second": true
+   },
+   "cuts": {
+    "total_cuts": 29,
+    "avg_seconds_per_cut": 2.58,
+    "cuts_in_first_5s": 4
+   },
+   "visual_types": {
+    "real_photo": 0,
+    "stock_or_b_roll_video": 30,
+    "screen_recording": 0,
+    "ai_or_illustration": 55,
+    "motion_graphics_or_text_card": 15,
+    "talking_head": 0,
+    "chart_or_numbers_graphic": 0,
+    "other": 0
+   },
+   "motion_types": [
+    "slow zoom-in",
+    "b-roll movement",
+    "kinetic text pop-in",
+    "subtle AI animation",
+    "quick cut transitions"
+   ],
+   "captions": {
+    "present": false,
+    "style": "none",
+    "position": "none",
+    "words_per_caption_avg": 0,
+    "highlight_active_word": false,
+    "font_look": "none",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "human",
+    "voice_gender": "male",
+    "words_per_minute": 145,
+    "background_music": true,
+    "sfx_density": "medium",
+    "pace_changes": "consistent narrative pace with dramatic pauses at plot twists"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 4,
+    "charts": 0,
+    "logos_shown": 3,
+    "notes": "Includes years '1990s', '1992', '1998', '71% MARKET SHARE', and logos for PepsiCo, Uncle Chipps, and Lay's."
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 7.5,
+     "role": "hook",
+     "what_happens": "Dramatic hook showing chip factory footage and revealing PepsiCo tried to kill Uncle Chipps twice."
+    },
+    {
+     "t_start": 7.5,
+     "t_end": 22.0,
+     "role": "setup",
+     "what_happens": "Chronicles the 1990s Indian market void before Amrit Agro launched Uncle Chipps in 1992."
+    },
+    {
+     "t_start": 22.0,
+     "t_end": 35.0,
+     "role": "escalation",
+     "what_happens": "Uncle Chipps captures a dominant 71% market share by 1998."
+    },
+    {
+     "t_start": 35.0,
+     "t_end": 54.0,
+     "role": "turn",
+     "what_happens": "PepsiCo launches Lay's to flood the market, but Indian consumer loyalty forces PepsiCo to acquire Uncle Chipps instead."
+    },
+    {
+     "t_start": 54.0,
+     "t_end": 66.0,
+     "role": "escalation",
+     "what_happens": "PepsiCo secretly attempts phase 2: shelving Uncle Chipps from store displays to push Lay's."
+    },
+    {
+     "t_start": 66.0,
+     "t_end": 74.93,
+     "role": "payoff",
+     "what_happens": "Customers refuse to buy Lay's and demand Uncle Chipps, forcing PepsiCo to surrender and keep producing Uncle Chipps."
+    }
+   ],
+   "ending": {
+    "type": "summary",
+    "text": "tab se hi Uncle Chipps ko banana continue rakha"
+   },
+   "strengths": [
+    "Compelling David vs. Goliath brand rivalry story with clear narrative milestones",
+    "Fast visual pacing combining realistic AI imagery with factory manufacturing b-roll",
+    "Effective emotional resonance leveraging nostalgia around a beloved nostalgic snack"
+   ],
+   "weaknesses": [
+    "Lack of word-by-word subtitles limits accessibility for sound-off viewers",
+    "AI generation in characters and shop scenes looks slightly uncanny in certain frames"
+   ],
+   "retention_devices": [
+    "Two-part conflict structure ('tried to kill it not once, but twice')",
+    "Historical timeline progression (1990s -> 1992 -> 1998)",
+    "Surprise twist when acquisition still wasn't the end of the corporate strategy"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 7239,
+   "candidatesTokenCount": 1190,
+   "totalTokenCount": 10117,
+   "promptTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    },
+    {
+     "modality": "VIDEO",
+     "tokenCount": 6741
+    }
+   ],
+   "thoughtsTokenCount": 1688,
+   "serviceTier": "standard"
+  }
+ },
+ {
+  "id": "No1Fs9hv-0I",
+  "analysis": {
+   "duration_sec": 70.33,
+   "language": "other",
+   "hook": {
+    "first_3s_text_or_speech": "Duniya ka sabse bada cereal snack manufacturer bhi jab pehli baar India aaya tha",
+    "type": "shocking_claim",
+    "has_onscreen_text_in_first_second": true
+   },
+   "cuts": {
+    "total_cuts": 25,
+    "avg_seconds_per_cut": 2.81,
+    "cuts_in_first_5s": 3
+   },
+   "visual_types": {
+    "real_photo": 0,
+    "stock_or_b_roll_video": 45,
+    "screen_recording": 0,
+    "ai_or_illustration": 0,
+    "motion_graphics_or_text_card": 5,
+    "talking_head": 50,
+    "chart_or_numbers_graphic": 0,
+    "other": 0
+   },
+   "motion_types": [
+    "split-screen dual action",
+    "b-roll montage",
+    "talking head gestures",
+    "kinetic animated typography"
+   ],
+   "captions": {
+    "present": true,
+    "style": "clean modern subtitle with color emphasis",
+    "position": "center",
+    "words_per_caption_avg": 2.3,
+    "highlight_active_word": true,
+    "font_look": "sans-serif bold white and yellow",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "human",
+    "voice_gender": "male",
+    "words_per_minute": 150.0,
+    "background_music": true,
+    "sfx_density": "medium",
+    "pace_changes": "steady storytelling pace with brief pauses between problem and solution phases"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 4,
+    "charts": 0,
+    "logos_shown": 2,
+    "notes": "Kellogg's logo visible on product boxes, text cards show 1994, Episode 3, 1997, 50%"
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 6.8,
+     "role": "hook",
+     "what_happens": "Speaker introduces how the world's biggest cereal brand failed when entering India."
+    },
+    {
+     "t_start": 6.8,
+     "t_end": 27.5,
+     "role": "setup",
+     "what_happens": "Explains Kellogg's 1994 entry in India and how insulting traditional Indian breakfast triggered a cultural backlash."
+    },
+    {
+     "t_start": 27.5,
+     "t_end": 46.5,
+     "role": "escalation",
+     "what_happens": "Details practical product mismatch (cold milk vs hot Indian breakfasts like parathas/idli) and price barriers."
+    },
+    {
+     "t_start": 46.5,
+     "t_end": 60.5,
+     "role": "turn",
+     "what_happens": "Title card 'Dhandhe Ki Baat Episode 3' pivots to Kellogg's comeback strategy in 1997 (smaller packs, repositioning as fun snack)."
+    },
+    {
+     "t_start": 60.5,
+     "t_end": 70.33,
+     "role": "payoff",
+     "what_happens": "Reveals the final business outcome: Kellogg's achieved a dominant 50% market share in breakfast cereals."
+    }
+   ],
+   "ending": {
+    "type": "summary",
+    "text": "with 50% market share"
+   },
+   "strengths": [
+    "Effective split-screen layout keeping the narrator engaged while showing contextual commercial/food clips",
+    "Relatable cultural angle connecting food habits with brand strategy",
+    "Clear episodic branding ('Dhandhe Ki Baat Episode 3') establishing episodic value"
+   ],
+   "weaknesses": [
+    "Lacks a direct follow/subscribe CTA at the end",
+    "Slightly long for a standard short at over 70 seconds"
+   ],
+   "retention_devices": [
+    "curiosity gap on how a global giant failed and bounced back",
+    "split-screen dual visual stimulation",
+    "food visuals familiar to Indian audience"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 6865,
+   "candidatesTokenCount": 1085,
+   "totalTokenCount": 7950,
+   "promptTokensDetails": [
+    {
+     "modality": "VIDEO",
+     "tokenCount": 6367
+    },
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    }
+   ],
+   "serviceTier": "standard"
+  }
+ },
+ {
+  "id": "auTtnLtMO1I",
+  "analysis": {
+   "duration_sec": 70,
+   "language": "other",
+   "hook": {
+    "first_3s_text_or_speech": "India ki favorite bike Rajdoot aakhir gayab kaise ho gayi?",
+    "type": "question",
+    "has_onscreen_text_in_first_second": false
+   },
+   "cuts": {
+    "total_cuts": 21,
+    "avg_seconds_per_cut": 3.33,
+    "cuts_in_first_5s": 2
+   },
+   "visual_types": {
+    "real_photo": 5,
+    "stock_or_b_roll_video": 30,
+    "screen_recording": 0,
+    "ai_or_illustration": 15,
+    "motion_graphics_or_text_card": 15,
+    "talking_head": 35,
+    "chart_or_numbers_graphic": 0,
+    "other": 0
+   },
+   "motion_types": [
+    "talking head",
+    "zoom in/out",
+    "parallax animation",
+    "split screen comparison",
+    "motion graphics"
+   ],
+   "captions": {
+    "present": true,
+    "style": "clean modern sans-serif white text, sentence case or lowercase",
+    "position": "bottom-center",
+    "words_per_caption_avg": 3,
+    "highlight_active_word": false,
+    "font_look": "clean modern sans-serif",
+    "uses_emoji": false
+   },
+   "audio": {
+    "voice": "human",
+    "voice_gender": "male",
+    "words_per_minute": 175,
+    "background_music": true,
+    "sfx_density": "medium",
+    "pace_changes": "consistent energetic narrative delivery with brief pauses between eras"
+   },
+   "numbers_graphics": {
+    "numbers_shown_on_screen": 6,
+    "charts": 0,
+    "logos_shown": 3,
+    "notes": "Large animated year titles (1962, 1973, 1983, 1990, 2005) and bike specification comparison graphic."
+   },
+   "structure": [
+    {
+     "t_start": 0.0,
+     "t_end": 3.0,
+     "role": "hook",
+     "what_happens": "Presenter poses the mystery question of how India's iconic Rajdoot bike vanished."
+    },
+    {
+     "t_start": 3.0,
+     "t_end": 13.5,
+     "role": "setup",
+     "what_happens": "Explains 1962 Escorts launch of Rajdoot and initial struggle against Royal Enfield and Jawa."
+    },
+    {
+     "t_start": 13.5,
+     "t_end": 31.5,
+     "role": "escalation",
+     "what_happens": "1973 Bollywood movie 'Bobby' features Rishi Kapoor on Rajdoot, catapulting it to national stardom."
+    },
+    {
+     "t_start": 31.5,
+     "t_end": 41.5,
+     "role": "escalation",
+     "what_happens": "1983 partnership with Yamaha launches RD350, becoming India's premier performance bike."
+    },
+    {
+     "t_start": 41.5,
+     "t_end": 50.0,
+     "role": "turn",
+     "what_happens": "1990s arrival of fuel-efficient 4-stroke Japanese bikes leaves 2-stroke Rajdoot obsolete."
+    },
+    {
+     "t_start": 50.0,
+     "t_end": 65.5,
+     "role": "payoff",
+     "what_happens": "Escorts launches RX100 which cannibalizes Rajdoot's sales, leading to complete shutdown in 2005."
+    },
+    {
+     "t_start": 65.5,
+     "t_end": 70.0,
+     "role": "cta",
+     "what_happens": "Call to action asking viewers to subscribe."
+    }
+   ],
+   "ending": {
+    "type": "cta",
+    "text": "Baki aisi aur videos ke liye subscribe kar lena Divyansh Bharadwaj ko."
+   },
+   "strengths": [
+    "Clear chronological structure with prominent year transitions keeps historical narrative engaging",
+    "Effective combination of pop culture nostalgia (Bobby movie) and corporate case study",
+    "Visual comparison card (Rajdoot vs Yamaha RX100) breaks down complex market dynamics cleanly"
+   ],
+   "weaknesses": [
+    "Run time is long for standard Short format (70 seconds)",
+    "No animated word-by-word highlighted captions to maintain fast micro-retention"
+   ],
+   "retention_devices": [
+    "Large 3D animated timeline year transitions",
+    "Archival cinema clip projection effect",
+    "Side-by-side spec comparison breakdown graphic"
+   ]
+  },
+  "tokens": {
+   "promptTokenCount": 6789,
+   "candidatesTokenCount": 1227,
+   "totalTokenCount": 9372,
+   "promptTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 498
+    },
+    {
+     "modality": "VIDEO",
+     "tokenCount": 6291
+    }
+   ],
+   "thoughtsTokenCount": 1356,
+   "serviceTier": "standard"
+  }
+ }
+]

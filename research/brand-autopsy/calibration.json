@@ -1,0 +1,255 @@
+{
+ "date": "2026-12-17",
+ "prompt_version": 1,
+ "model": "gemini-flash-latest",
+ "n_refs": 16,
+ "ref_mean": 7.39,
+ "ref_min": 6.2,
+ "ref_max": 8.15,
+ "ref_dim_means": {
+  "hook": 7,
+  "pace": 7.88,
+  "visuals": 7.81,
+  "audio": 7.94,
+  "captions": 5.12,
+  "story": 7.69
+ },
+ "own": {
+  "b-0017": {
+   "overall": 4.2,
+   "scores": {
+    "hook": 6,
+    "pace": 3,
+    "visuals": 3,
+    "audio": 5,
+    "captions": 6,
+    "story": 3
+   },
+   "fixes": [
+    "Replace blank gradient screens with archival footage, print ads, and Steve Jobs presentations from the Lisa launch.",
+    "Increase narration speed from ~100 WPM to 140-160 WPM to maintain viewer retention.",
+    "Resolve the story arc within the short instead of ending abruptly on an incomplete cliffhanger setup."
+   ]
+  },
+  "b-0018": {
+   "overall": 4.15,
+   "scores": {
+    "hook": 6,
+    "pace": 3,
+    "visuals": 3,
+    "audio": 5,
+    "captions": 7,
+    "story": 2
+   },
+   "fixes": [
+    "Complete the narrative arc and deliver the actual reasons for failure rather than ending abruptly on a cliffhanger.",
+    "Replace the 16 seconds of empty gradient background with actual screenshots, clips of the Quibi app interface, and founder footage.",
+    "Increase narration speed to ~150-165 WPM and add visual cuts every 1.5-2.5 seconds to maintain viewer engagement."
+   ]
+  }
+ },
+ "gap_vs_b0018": 3.24,
+ "required_gap": 2.0,
+ "passed_first_try": true,
+ "tokens_total": 115943,
+ "per_video": {
+  "bIYin_KRBno": {
+   "overall": 6.95,
+   "scores": {
+    "hook": 7,
+    "pace": 7,
+    "visuals": 7,
+    "audio": 8,
+    "captions": 8,
+    "story": 5
+   }
+  },
+  "lkQFsNgSWVk": {
+   "overall": 7.25,
+   "scores": {
+    "hook": 6,
+    "pace": 7,
+    "visuals": 8,
+    "audio": 8,
+    "captions": 8,
+    "story": 7
+   }
+  },
+  "1Y-BPrFJwpI": {
+   "overall": 7.15,
+   "scores": {
+    "hook": 7,
+    "pace": 8,
+    "visuals": 6,
+    "audio": 8,
+    "captions": 7,
+    "story": 7
+   }
+  },
+  "ymxLkw_m66U": {
+   "overall": 7.9,
+   "scores": {
+    "hook": 8,
+    "pace": 8,
+    "visuals": 8,
+    "audio": 8,
+    "captions": 7,
+    "story": 8
+   }
+  },
+  "FxmZAH3vWLs": {
+   "overall": 7.3,
+   "scores": {
+    "hook": 6,
+    "pace": 8,
+    "visuals": 9,
+    "audio": 8,
+    "captions": 3,
+    "story": 8
+   }
+  },
+  "IB5nHTYkmzo": {
+   "overall": 7.5,
+   "scores": {
+    "hook": 8,
+    "pace": 8,
+    "visuals": 8,
+    "audio": 8,
+    "captions": 3,
+    "story": 8
+   }
+  },
+  "JveiQvS2shY": {
+   "overall": 7.5,
+   "scores": {
+    "hook": 8,
+    "pace": 8,
+    "visuals": 7,
+    "audio": 8,
+    "captions": 5,
+    "story": 8
+   }
+  },
+  "ShpLllN_G84": {
+   "overall": 7.1,
+   "scores": {
+    "hook": 6,
+    "pace": 8,
+    "visuals": 8,
+    "audio": 8,
+    "captions": 3,
+    "story": 8
+   }
+  },
+  "qM8TFE1DtJc": {
+   "overall": 6.9,
+   "scores": {
+    "hook": 4,
+    "pace": 8,
+    "visuals": 9,
+    "audio": 8,
+    "captions": 3,
+    "story": 8
+   }
+  },
+  "3RJCsKU8exI": {
+   "overall": 6.2,
+   "scores": {
+    "hook": 5,
+    "pace": 7,
+    "visuals": 7,
+    "audio": 7,
+    "captions": 3,
+    "story": 7
+   }
+  },
+  "FPG7xdjd_cQ": {
+   "overall": 7.7,
+   "scores": {
+    "hook": 8,
+    "pace": 8,
+    "visuals": 8,
+    "audio": 8,
+    "captions": 5,
+    "story": 8
+   }
+  },
+  "jGEdTXfq3oA": {
+   "overall": 7.6,
+   "scores": {
+    "hook": 8,
+    "pace": 8,
+    "visuals": 7,
+    "audio": 8,
+    "captions": 6,
+    "story": 8
+   }
+  },
+  "bHegmzNiPwE": {
+   "overall": 8.0,
+   "scores": {
+    "hook": 8,
+    "pace": 9,
+    "visuals": 9,
+    "audio": 8,
+    "captions": 4,
+    "story": 8
+   }
+  },
+  "2ZXvZa61xY8": {
+   "overall": 7.5,
+   "scores": {
+    "hook": 8,
+    "pace": 8,
+    "visuals": 8,
+    "audio": 8,
+    "captions": 3,
+    "story": 8
+   }
+  },
+  "No1Fs9hv-0I": {
+   "overall": 8.15,
+   "scores": {
+    "hook": 8,
+    "pace": 8,
+    "visuals": 8,
+    "audio": 8,
+    "captions": 8,
+    "story": 9
+   }
+  },
+  "auTtnLtMO1I": {
+   "overall": 7.6,
+   "scores": {
+    "hook": 7,
+    "pace": 8,
+    "visuals": 8,
+    "audio": 8,
+    "captions": 6,
+    "story": 8
+   }
+  },
+  "b-0017": {
+   "overall": 4.2,
+   "scores": {
+    "hook": 6,
+    "pace": 3,
+    "visuals": 3,
+    "audio": 5,
+    "captions": 6,
+    "story": 3
+   }
+  },
+  "b-0018": {
+   "overall": 4.15,
+   "scores": {
+    "hook": 6,
+    "pace": 3,
+    "visuals": 3,
+    "audio": 5,
+    "captions": 7,
+    "story": 2
+   }
+  }
+ }
+}
