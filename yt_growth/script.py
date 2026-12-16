@@ -85,6 +85,26 @@ def target_words(length_bucket: str, lang: str, wpm: float | None = None) -> int
     return int(((lo + hi) / 2) * wps)
 
 
+def localize_numbers(s: dict, lang: str) -> dict:
+    """Turkish writes decimals with a comma ("1,75"), and the TTS reads the comma as "virgül" but a dot as noise. Digit.digit becomes
+    digit,digit in everything viewers see or hear. Thousand groups ("1.200.000") are left alone."""
+    if lang != "tr":
+        return s
+    pat = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+)\.(\d{1,2})(?![\d.])")
+
+    def fix(t):
+        return pat.sub(lambda m: m.group(0) if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", m.group(0)) else f"{m.group(1)},{m.group(2)}", t) if isinstance(t, str) else t
+    for k in ("hook_overlay", "thumbnail_text", "description", "loop_line", "title"):
+        if k in s:
+            s[k] = fix(s[k])
+    if isinstance(s.get("titles"), list):
+        s["titles"] = [fix(t) for t in s["titles"]]
+    for sc in s.get("scenes") or []:
+        if isinstance(sc, dict):
+            sc["narration"] = fix(sc.get("narration"))
+    return s
+
+
 def word_limits(ch: dict) -> tuple[int, int]:
     """Hard word range for the narration from the channel's duration gate and target pace (25-45 s at 160 wpm -> 66-120 words)."""
     q = ch.get("quality") or {}
@@ -265,6 +285,7 @@ def generate(ch: dict, brief: dict, subject: str, grounding: dict, post=llm.http
             if not ok:
                 problems = [f"the ending is not a complete closing sentence with a lesson ({why})"]
         if not problems:
+            s = localize_numbers(s, ch["lang"])
             s["_retention"] = retention.score(s, ch["lang"])
             return s
     raise llm.LLMError("script rejected after retries: " + "; ".join(problems or []))

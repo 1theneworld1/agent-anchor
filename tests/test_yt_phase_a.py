@@ -431,3 +431,18 @@ class RetryAndCostTests(unittest.TestCase):
         r = self.rec(root)
         self.assertLessEqual(r["cost_total"]["image_usd"], 0.13 + 1e-9)
         self.assertEqual(sum(a["cost"]["images"] for a in r["attempts"]), r["cost_total"]["images"])
+
+
+class NumberLocaleTests(unittest.TestCase):
+    def test_turkish_decimals_get_a_comma_but_thousands_stay(self):
+        s = {"hook_overlay": "1.75 Milyar", "titles": ["Quibi 1.75 Milyar Doları"], "description": "Oran 3.5 idi.",
+             "scenes": [{"narration": "Quibi 1.75 milyar dolar topladı, 1.200.000 abone, sürüm 2.0.1, Aralık 2020'de 12.5 puan."}]}
+        out = script.localize_numbers(s, "tr")
+        self.assertEqual(out["hook_overlay"], "1,75 Milyar")
+        self.assertEqual(out["titles"], ["Quibi 1,75 Milyar Doları"])
+        self.assertEqual(out["description"], "Oran 3,5 idi.")
+        self.assertEqual(out["scenes"][0]["narration"], "Quibi 1,75 milyar dolar topladı, 1.200.000 abone, sürüm 2.0.1, Aralık 2020'de 12,5 puan.")
+
+    def test_english_is_untouched(self):
+        s = {"scenes": [{"narration": "It raised 1.75 billion."}]}
+        self.assertEqual(script.localize_numbers(s, "en")["scenes"][0]["narration"], "It raised 1.75 billion.")
