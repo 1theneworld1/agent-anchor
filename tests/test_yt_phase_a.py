@@ -9,11 +9,11 @@ from pathlib import Path
 from unittest import mock
 
 from yt_growth import assets, autopilot, channels, critic, imagegen, render, script, tts
-from tests.test_yt_pipeline import AutopilotTests, good_script, make_root
+from tests.test_yt_pipeline import AutopilotTests, REAL, good_script, make_root
 from tests.test_yt_visuals import GenFixture, img_response, png, vision_response
 
 TH = {"bg1": "#000000", "bg2": "#111111", "accent": "#ff0000"}
-Q = {"max_sec_per_cut": 2.6, "target_wpm": 160, "wpm_min": 150, "wpm_max": 175, "max_plain_pct": 10, "min_sec": 25, "max_sec": 45,
+Q = {"max_sec_per_cut": 2.6, "target_wpm": 160, "wpm_min": 140, "wpm_max": 180, "max_tts_speed": 1.55, "max_plain_pct": 10, "min_sec": 25, "max_sec": 45,
      "critic": {"enabled": True, "min_overall": 6.0, "min_each": 4.0}}
 GOOD = {"cuts": 20, "avg_sec_per_cut": 2.1, "max_sec_per_cut": 2.6, "plain_pct": 0.0, "wpm": 160, "words": 140, "duration": 42.0}
 
@@ -353,9 +353,11 @@ class RetryAndCostTests(unittest.TestCase):
     def run_with(self, reports, reviews=None, cap=None, images=False):
         """reports: render report per attempt (last one repeats). Returns (log, root, calls)."""
         calls = []
+        self.render_args = []
 
         def fake_render(scenes, theme, tts_cfg, workdir, out, hook=None, music=None, quality=None):
             calls.append(1)
+            self.render_args.append((dict(tts_cfg), [list(sc_["assets"]) for sc_ in scenes]))
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(b"x" * 100)
             rep = reports[min(len(calls) - 1, len(reports) - 1)]
@@ -446,3 +448,162 @@ class NumberLocaleTests(unittest.TestCase):
     def test_english_is_untouched(self):
         s = {"scenes": [{"narration": "It raised 1.75 billion."}]}
         self.assertEqual(script.localize_numbers(s, "en")["scenes"][0]["narration"], "It raised 1.75 billion.")
+
+
+class CheapRepairTests(RetryAndCostTests):
+    def count_generate(self):
+        orig = script.generate
+        n = []
+        return n, mock.patch.object(script, "generate", side_effect=lambda *a, **k: (n.append(1), orig(*a, **k))[1])
+
+    def test_plan_fix_only_repairs_pace_and_plain(self):
+        pf = autopilot.plan_fix
+        rep = {"wpm": 128}
+        self.assertEqual(pf(["speaking pace 128 wpm outside 140-180"], rep, 1.45, Q), {"speed": 1.55})        # 1.45*160/128 = 1.81 -> cap
+        self.assertEqual(pf(["speaking pace 145 wpm outside 140-180"], {"wpm": 135}, 1.2, Q)["speed"], round(1.2 * 160 / 135, 3))
+        self.assertEqual(pf(["plain background/text scenes 31.3% > 10%"], rep, 1.45, Q), {"reuse": True})
+        both = pf(["speaking pace 128 wpm outside 140-180", "plain background/text scenes 31.3% > 10%"], {"wpm": 135}, 1.2, Q)
+        self.assertEqual(both, {"speed": round(1.2 * 160 / 135, 3), "reuse": True})
+        self.assertEqual(pf(["speaking pace 190 wpm outside 140-180"], {"wpm": 190}, 1.5, Q), {"speed": round(1.5 * 160 / 190, 3)})   # too fast: slow down
+        for structural in (["duration 18.7s outside 25-45s"], ["critic story 4 < 5.0"], ["weak title x"], ["cuts too slow: 3 s/cut > 2.6"],
+                           ["speaking pace 128 wpm outside 140-180", "duration 50s outside 25-45s"]):
+            self.assertIsNone(pf(structural, rep, 1.45, Q), structural)
+        self.assertIsNone(pf(["speaking pace 128 wpm outside 140-180"], rep, 1.55, Q))        # speed already at its limit
+        self.assertIsNone(pf(["speaking pace 128 wpm outside 140-180"], None, 1.45, Q))
+
+    def test_pace_miss_keeps_script_and_visuals_and_only_changes_the_voice(self):
+        n, patch = self.count_generate()
+        slow = {**GOOD, "wpm": 125}
+        with patch:
+            log, root, calls = self.run_with([slow, GOOD], images=True)
+        r = self.rec(root)
+        self.assertEqual((r["status"], len(r["attempts"])), ("produced", 2), r.get("problems"))
+        a1, a2 = r["attempts"]
+        self.assertEqual(a1["mode"], "rewrite")
+        self.assertIn("re-render", a2["mode"])
+        self.assertEqual(a2["cost"]["images"], 0)
+        self.assertEqual(a2["cost"]["image_usd"], 0)
+        self.assertEqual(a2["cost"]["photo_checks"], 0)
+        self.assertGreater(a2["tts_speed"], a1["tts_speed"])
+        # the same pictures went to both renders; the voice speed is what changed
+        (cfg1, sc1), (cfg2, sc2) = self.render_args[:2]
+        self.assertEqual(sc1, sc2)
+        self.assertGreater(cfg2["speed"], cfg1.get("speed", 1.0))
+        self.assertEqual(r["cost_total"]["image_usd"], a1["cost"]["image_usd"])
+
+    def test_plain_miss_reuses_existing_pictures_and_makes_no_new_ones(self):
+        plain = {**GOOD, "plain_pct": 31.3}
+        motion = lambda i: {"path": None, "kind": "motion", "seed": i, "source": "generated", "credit": "", "url": ""}
+        pic = lambda tag, synth=True: {"path": f"{tag}.png", "kind": "image", "source": "generated" if synth else "Wikipedia", "credit": "" if synth else "c",
+                                      "url": "", "synthetic": synth, **({"prompt": "p", "model": "m"} if synth else {})}
+        counter = []
+
+        def fake_pick(*a, **k):
+            i = len(counter) % 6
+            counter.append(i)
+            return [motion(i)] if i == 1 else [pic(f"s{i}a"), pic(f"s{i}b")]
+        n, patch = self.count_generate()
+        with patch, mock.patch.object(assets, "pick_many", side_effect=fake_pick):
+            log, root, calls = self.run_with([plain, GOOD])
+        r = self.rec(root)
+        self.assertEqual((r["status"], len(r["attempts"])), ("produced", 2), r.get("problems"))
+        self.assertEqual(len(counter), 6)                            # visuals were picked once, not again for the retry
+        self.assertEqual(r["attempts"][1]["fix"], {"reuse": True})
+        self.assertEqual(r["attempts"][1]["cost"]["images"], 0)
+        second = self.render_args[1][1]
+        self.assertTrue(all(a["kind"] != "motion" for scene in second for a in scene))
+        self.assertEqual(second[1][0]["path"], "s0a.png")          # scene 2 borrowed from its nearest neighbour (scene 1)
+        self.assertTrue(r["visuals"][1]["assets"][0]["reused_from_scene"])
+
+    def test_person_photos_are_not_reused_in_other_scenes(self):
+        plain = {**GOOD, "plain_pct": 31.3}
+        motion = {"path": None, "kind": "motion", "seed": 0, "source": "generated", "credit": "", "url": ""}
+        person = {"path": "p.jpg", "kind": "image", "source": "Wikipedia", "credit": "c", "url": "", "synthetic": False}
+        illus = {"path": "i.png", "kind": "image", "source": "generated", "credit": "", "url": "", "synthetic": True, "prompt": "p", "model": "m"}
+        calls = []
+
+        def fake_pick(*a, **k):
+            calls.append(1)
+            i = (len(calls) - 1) % 6
+            return {0: [motion], 1: [person], 2: [illus]}.get(i, [illus])
+        with mock.patch.object(assets, "pick_many", side_effect=fake_pick), \
+                mock.patch.object(script, "scene_people", side_effect=lambda sc, subj="": ["Meg Whitman"] if sc["narration"] == REAL[1] else []):
+            self.run_with([plain, GOOD])
+        second = self.render_args[1][1]
+        self.assertNotIn("p.jpg", [a["path"] for a in second[0]])         # the person photo of scene 2 did not travel to scene 1
+
+    def test_structural_miss_still_rewrites(self):
+        n, patch = self.count_generate()
+        with patch:
+            log, root, calls = self.run_with([{**GOOD, "duration": 18.7}, GOOD])
+        self.assertEqual(self.rec(root)["attempts"][1]["mode"], "rewrite")
+        self.assertGreaterEqual(len(n), 2)
+
+
+class TurkishCurrencyTests(unittest.TestCase):
+    def test_money_and_magnitudes(self):
+        t = script.tr_text
+        for src, want in [("$250,000 verip", "250.000 dolar verip"), ("$1.5 billion kaybetti", "1,5 milyar dolar kaybetti"),
+                          ("$100M", "100 milyon dolar"), ("€2M", "2 milyon euro"), ("₺500K", "500 bin lira"), ("£3 million", "3 milyon sterlin"),
+                          ("1.75B dolar", "1,75 milyar dolar"), ("10K abone", "10 bin abone"), ("$5 bilet", "5 dolar bilet"),
+                          ("$250,000 dolar", "250.000 dolar"), ("1,200,000 kişi", "1.200.000 kişi"), ("1.200.000 abone", "1.200.000 abone"),
+                          ("1.75 milyar", "1,75 milyar"), ("1,75 milyar", "1,75 milyar"), ("sürüm 2.0.1", "sürüm 2.0.1"), ("2020'de 66 bilet", "2020'de 66 bilet"),
+                          ("$250,000.50", "250.000,50 dolar"), ("€1,200", "1.200 euro")]:
+            self.assertEqual(t(src), want, src)
+
+    def test_everything_viewers_see_is_converted(self):
+        s = {"hook_overlay": "$1.5B kayıp", "thumbnail_text": "$250,000", "titles": ["Bilet $250,000"], "description": "100M abone",
+             "scenes": [{"narration": "Bilet $250,000 idi."}]}
+        o = script.localize_numbers(s, "tr")
+        self.assertEqual((o["hook_overlay"], o["thumbnail_text"], o["titles"], o["description"], o["scenes"][0]["narration"]),
+                         ("1,5 milyar dolar kayıp", "250.000 dolar", ["Bilet 250.000 dolar"], "100 milyon abone", "Bilet 250.000 dolar idi."))
+
+
+class LegacyStatusTests(unittest.TestCase):
+    NOW = AutopilotTests.NOW
+
+    def test_legacy_videos_leave_the_queue_and_stay_unpublished(self):
+        tmp, root = make_root(subjects={"pricing mistakes": ["Acme Corp", "A2", "A3"], "rebrands": ["Acme Corp", "B2", "B3"]})
+        self.addCleanup(tmp.cleanup)
+        d = AutopilotTests().deps([])
+        first = autopilot.tick(root, self.NOW, d, live=False, seed=1)
+        produced = [l.split()[2] for l in first if "DRY-RUN" in l]
+        self.assertTrue(produced, first)
+        ws = channels.workspace(root, channels.load_all(root)[0])
+        from yt_growth import db
+        st = db.Store(ws)
+        try:
+            days = ("2026-03-01", "2026-03-02", "2026-03-03", "2026-03-04")
+            counted = sum(st.scheduled_count(x) for x in days)
+        finally:
+            st.close()
+        self.assertGreaterEqual(counted, len(produced))
+        log = autopilot.reject_legacy(root, "brand-autopsy", produced + ["b-9999"])
+        self.assertTrue(all("rejected_legacy" in l for l in log[:len(produced)]), log)
+        self.assertIn("unchanged", log[-1])
+        st = db.Store(ws)
+        try:
+            for b in produced:
+                self.assertEqual(st.get_brief(b)["status"], "rejected_legacy")
+                self.assertIsNone(st.get_brief(b)["video_id"])
+            legacy_days = sum(st.scheduled_count(x) for x in days)
+            self.assertEqual(legacy_days, counted - len(produced))        # legacy videos no longer count toward the queue
+        finally:
+            st.close()
+        after = autopilot.tick(root, self.NOW, d, live=False, seed=2)
+        self.assertFalse(any("queue full" in l for l in after), after)       # make works again: legacy videos do not count
+
+    def test_published_videos_are_never_marked_legacy(self):
+        tmp, root = make_root()
+        self.addCleanup(tmp.cleanup)
+        from yt_growth import db, planner, config
+        ch = channels.load_all(root)[0]
+        ws = channels.workspace(root, ch)
+        st = db.Store(ws)
+        try:
+            b = planner.plan_batch(st, config.load(ws), 1, __import__("random").Random(1), self.NOW)[0]
+            st.publish(b["id"], "VID", "2026-03-01T10:00:00")
+            self.assertFalse(st.reject_legacy(b["id"]))
+            self.assertEqual(st.get_brief(b["id"])["status"], "published")
+        finally:
+            st.close()

@@ -85,23 +85,60 @@ def target_words(length_bucket: str, lang: str, wpm: float | None = None) -> int
     return int(((lo + hi) / 2) * wps)
 
 
+_CUR = {"$": "dolar", "€": "euro", "£": "sterlin", "₺": "lira"}
+_MAG = {"k": "bin", "m": "milyon", "mn": "milyon", "b": "milyar", "bn": "milyar"}
+_AMOUNT = r"\d[\d.,]*"
+
+
+def _tr_num(t: str) -> str:
+    """English number text -> Turkish: 1,200,000 -> 1.200.000, 250,000.50 -> 250.000,50, 1.75 -> 1,75. Already-Turkish forms stay."""
+    t = t.rstrip(".,")
+    if re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", t):
+        ip, _, fp = t.replace(",", "").partition(".")
+        return f"{int(ip):,}".replace(",", ".") + ("," + fp if fp else "")
+    if re.fullmatch(r"\d+\.\d{1,2}", t):
+        return t.replace(".", ",")
+    return t
+
+
+def tr_text(t: str) -> str:
+    """Make money and numbers read right in Turkish, for the captions and for the TTS:
+    "$250,000" -> "250.000 dolar", "$1.5 billion"-> "1,5 milyar dolar", "$100M" -> "100 milyon dolar", "€2M" -> "2 milyon euro",
+    "₺500K" -> "500 bin lira", "1.75B" -> "1,75 milyar", "10K" -> "10 bin", "1.75 milyar" -> "1,75 milyar". Thousand groups stay."""
+    if not isinstance(t, str):
+        return t
+    words = {"thousand": "bin", "million": "milyon", "billion": "milyar", "trillion": "trilyon"}
+
+    def mag_word(m: re.Match) -> str:                        # [$]1.5 billion / [$]100M / [$]500K
+        cur, num, mag = m.group(1), _tr_num(m.group(2)), m.group(3).lower()
+        w = words.get(mag) or _MAG.get(mag)
+        if not w:
+            return m.group(0)
+        tail = (" " + _CUR[cur]) if cur and not re.match(r"\s*(dolar|euro|lira|sterlin)", m.string[m.end():], re.I) else ""
+        return f"{num} {w}{tail}"
+    t = re.sub(r"(?<![\w])([$€£₺])?\s?(\d+(?:[.,]\d+)?)\s?(thousand|million|billion|trillion|mn|bn|[KMBkmb])(?![\w])", mag_word, t)
+
+    def cur_amount(m: re.Match) -> str:                     # $250,000 / €1,200.50
+        dup = re.match(r"\s*(dolar|euro|lira|sterlin)", m.string[m.end():], re.I)
+        return _tr_num(m.group(2)) + ("" if dup else " " + _CUR[m.group(1)])
+    t = re.sub(r"([$€£₺])\s?(" + _AMOUNT + ")", cur_amount, t)
+    t = re.sub(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?)(?![\d,])", lambda m: _tr_num(m.group(1)), t)      # bare 1,200,000
+    t = re.sub(r"(?<![\d.,])(\d+\.\d{1,2})(?![\d.,])", lambda m: _tr_num(m.group(1)), t)                       # bare 1.75
+    return t
+
+
 def localize_numbers(s: dict, lang: str) -> dict:
-    """Turkish writes decimals with a comma ("1,75"), and the TTS reads the comma as "virgül" but a dot as noise. Digit.digit becomes
-    digit,digit in everything viewers see or hear. Thousand groups ("1.200.000") are left alone."""
+    """Apply tr_text to everything viewers see or hear (narration, hook, titles, description, thumbnail text). English is untouched."""
     if lang != "tr":
         return s
-    pat = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+)\.(\d{1,2})(?![\d.])")
-
-    def fix(t):
-        return pat.sub(lambda m: m.group(0) if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", m.group(0)) else f"{m.group(1)},{m.group(2)}", t) if isinstance(t, str) else t
     for k in ("hook_overlay", "thumbnail_text", "description", "loop_line", "title"):
         if k in s:
-            s[k] = fix(s[k])
+            s[k] = tr_text(s[k])
     if isinstance(s.get("titles"), list):
-        s["titles"] = [fix(t) for t in s["titles"]]
+        s["titles"] = [tr_text(t) for t in s["titles"]]
     for sc in s.get("scenes") or []:
         if isinstance(sc, dict):
-            sc["narration"] = fix(sc.get("narration"))
+            sc["narration"] = tr_text(sc.get("narration"))
     return s
 
 

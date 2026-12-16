@@ -68,7 +68,7 @@ class Store:
 
     def scheduled_count(self, date: str) -> int:
         return self.db.execute(
-            "SELECT COUNT(*) FROM briefs WHERE substr(scheduled,1,10)=? AND status NOT IN ('dropped','failed')", (date,)
+            "SELECT COUNT(*) FROM briefs WHERE substr(scheduled,1,10)=? AND status NOT IN ('dropped','failed','rejected_legacy')", (date,)
         ).fetchone()[0]
 
     def update_brief(self, brief_id: str, **fields):
@@ -77,6 +77,13 @@ class Store:
         b.update(fields)
         self.db.execute("UPDATE briefs SET brief=? WHERE id=?", (json.dumps(b, ensure_ascii=False), brief_id))
         self.db.commit()
+
+    def reject_legacy(self, brief_id: str) -> bool:
+        """Mark a video made before the quality gates as rejected_legacy: it is never uploaded and does not count toward the queue.
+        A published brief is left alone (it is live and has metrics)."""
+        cur = self.db.execute("UPDATE briefs SET status='rejected_legacy' WHERE id=? AND status NOT IN ('published','rejected_legacy')", (brief_id,))
+        self.db.commit()
+        return cur.rowcount == 1
 
     def set_status(self, brief_id: str, status: str):
         self.db.execute("UPDATE briefs SET status=? WHERE id=?", (status, brief_id))

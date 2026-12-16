@@ -109,6 +109,28 @@ def gate(duration: float, sc: dict, grounding: dict) -> list[str]:
     return p
 
 
+def plan_fix(problems: list[str], report: dict | None, speed: float, q: dict) -> dict | None:
+    """Cheapest repair for a rejected render. Only pace and plain-background misses are repaired without rewriting:
+    pace -> same script and pictures, voice re-synthesised at speed * target/measured; plain -> motion shots replaced by
+    pictures that already exist. Anything else (story, duration, cuts, hook, title, critic...) returns None = rewrite."""
+    if not problems or not report:
+        return None
+    fix: dict = {}
+    for p in problems:
+        if p.startswith("speaking pace"):
+            wpm = float(report.get("wpm") or 0)
+            if wpm <= 0:
+                return None
+            fix["speed"] = round(min(max(speed * q["target_wpm"] / wpm, 1.0), q.get("max_tts_speed", 1.55)), 3)
+        elif p.startswith("plain background"):
+            fix["reuse"] = True
+        else:
+            return None
+    if "speed" in fix and abs(fix["speed"] - speed) < 0.01:
+        return None                                   # speed already at its limit: a rewrite is the only way left
+    return fix or None
+
+
 def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
     if brief.get("subject"):          # a remake of an existing brief keeps its subject
         try:
@@ -168,7 +190,43 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
                     pass
         return list(persons[name])
 
-    def attempt(feedback: list[str] | None) -> dict:
+    built: dict = {}
+    tts_now = dict(ch["tts"])
+
+    def asset_rec(a: dict) -> dict:
+        return {"source": a["source"], "kind": a["kind"], "credit": a["credit"], "url": a["url"], "synthetic": bool(a.get("synthetic")),
+                **({"ai_check": a["ai_check"]} if a.get("ai_check") else {}),
+                **({"prompt": a["prompt"], "model": a["model"]} if a.get("synthetic") else {}),
+                **({"reused_from_scene": a["reused_from_scene"]} if a.get("reused_from_scene") else {})}
+
+    def reuse_visuals() -> int:
+        """Plain-scene fix with ZERO new images: every motion-background shot is swapped for a picture already made for another
+        scene (nearest scenes first). Photos of a named person are never moved to a scene that is not about that person."""
+        sc_list, vis = built["scenes"], built["visuals"]
+        swapped = 0
+        for i, scn in enumerate(sc_list):
+            if not any(a["kind"] == "motion" for a in scn["assets"]):
+                continue
+            order = sorted((j for j in range(len(sc_list)) if j != i), key=lambda j: (abs(j - i), j))
+            donors = [dict(a, reused_from_scene=j + 1) for j in order for a in sc_list[j]["assets"]
+                      if a["kind"] != "motion" and (a.get("synthetic") or not vis[j]["people"])]
+            if not donors:
+                continue
+            have = {str(a.get("path")) for a in scn["assets"] if a["kind"] != "motion"}
+            donors = [d for d in donors if str(d.get("path")) not in have] or donors
+            new, k = [], 0
+            for a in scn["assets"]:
+                if a["kind"] == "motion":
+                    new.append(donors[k % len(donors)])
+                    k += 1
+                    swapped += 1
+                else:
+                    new.append(a)
+            scn["assets"] = new
+            vis[i]["assets"] = [asset_rec(a) for a in new]
+        return swapped
+
+    def build(feedback: list[str] | None):
         nonlocal sc
         sc = script.generate(ch, brief, subject, grounding, deps.llm_post, feedback=feedback)
         save_script({"status": "script_generated"})
@@ -186,18 +244,30 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
                                     gen=gen, seen=seen, people=who, scene_text=text, fill="reuse",
                                     illus=int(igc["per_scene"]) + (1 if i in (0, len(sc["scenes"]) - 1) else 0), illus_max=int(igc["per_scene_max"]),
                                     person_pool=[a for n_ in who for a in person_photos(n_)] if who else None)
-            visuals.append({"people": who, "assets": [
-                {"source": a["source"], "kind": a["kind"], "credit": a["credit"], "url": a["url"], "synthetic": bool(a.get("synthetic")),
-                 **({"ai_check": a["ai_check"]} if a.get("ai_check") else {}),
-                 **({"prompt": a["prompt"], "model": a["model"]} if a.get("synthetic") else {})} for a in pool]})
+            visuals.append({"people": who, "assets": [asset_rec(a) for a in pool]})
             scenes.append({"text": text, "assets": pool})
             for a in pool:
                 if a["credit"] and a["credit"] not in credits:
                     credits.append(a["credit"])
+        built.clear()
+        built.update(scenes=scenes, credits=credits, visuals=visuals)
+
+    def attempt(feedback: list[str] | None, fix: dict | None = None) -> dict:
+        """fix=None: write the script and make the visuals. fix={"speed":..,"reuse":..}: keep script and visuals, only re-synthesise
+        the voice at the new speed and/or swap plain shots for existing pictures, then render again (no image cost)."""
+        if fix is None or not built:
+            tts_now.update(ch["tts"])
+            build(feedback)
+        else:
+            if fix.get("reuse"):
+                reuse_visuals()
+            if fix.get("speed"):
+                tts_now["speed"] = fix["speed"]
+        scenes, credits, visuals = built["scenes"], built["credits"], built["visuals"]
         music = assets.music_track(ch["assets"].get("music_dir", ""), random.Random(brief["id"]))
         out = vdir / "final.mp4"
         theme = {**ch["theme"], "lang": ch["lang"]}
-        res = deps.render(scenes, theme, ch["tts"], vdir / "work", out, hook=sc.get("hook_overlay"), music=music, quality=q)
+        res = deps.render(scenes, theme, tts_now, vdir / "work", out, hook=sc.get("hook_overlay"), music=music, quality=q)
         state.update(report=res.get("report"), duration=res["duration"])
         problems = gate(res["duration"], sc, grounding)
         problems += quality_problems(res.get("report"), q)
@@ -246,19 +316,23 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
         return (gen.fresh_video, gen.checks_video, gen.check_tokens_video, gen.est_usd() or 0.0)
 
     feedback: list[str] | None = None
+    fix: dict | None = None
     max_retries = int(q.get("max_retries", 2))
     stop = ""
     for n in range(1 + max_retries):
         before = snap()
         state.clear()
         try:
-            meta = attempt(feedback)
+            meta = attempt(feedback, fix)
             err = None
         except GateRejected as e:
             meta, err = None, e
         after = snap()
-        attempts.append({"attempt": n + 1, "status": "produced" if err is None else "rejected", "problems": list(err.problems) if err else [],
+        attempts.append({"attempt": n + 1, "mode": "rewrite" if fix is None else "re-render (script and visuals kept)",
+                         "fix": fix, "status": "produced" if err is None else "rejected",
+                         "problems": list(err.problems) if err else [],
                          "duration": state.get("duration"), "render_report": state.get("report"), "critic_overall": state.get("critic_overall"),
+                         "tts_speed": tts_now.get("speed"),
                          "cost": {"images": after[0] - before[0], "image_usd": round(after[3] - before[3], 4),
                                   "photo_checks": after[1] - before[1], "check_tokens": after[2] - before[2],
                                   "critic_tokens": state.get("critic_tokens", 0)}})
@@ -269,10 +343,14 @@ def produce(ch, cfg, store, ws: Path, brief: dict, deps: Deps) -> dict:
         if n == max_retries:
             stop = f"{max_retries} retries used up"
             break
-        if gen.cost_capped():
-            stop = f'stopped: the {gen.cfg.get("max_usd_per_video")} USD per-video limit is reached ({gen.est_usd()} USD spent on images)'
-            break
-        feedback = list(err.problems) + [f"critic suggestion: {x}" for x in state.get("fixes", [])[:2]]
+        fix = plan_fix(err.problems, state.get("report"), tts_now.get("speed", 1.0), q) if built else None
+        if fix is None:                               # structural flaw (story, duration, hook, title...): rewrite from scratch
+            if gen.cost_capped():
+                stop = f'stopped: the {gen.cfg.get("max_usd_per_video")} USD per-video limit is reached ({gen.est_usd()} USD spent on images)'
+                break
+            feedback = list(err.problems) + [f"critic suggestion: {x}" for x in state.get("fixes", [])[:2]]
+        else:
+            feedback = None
     shutil.rmtree(vdir / "work", ignore_errors=True)
     rec = json.loads((vdir / "script.json").read_text(encoding="utf-8"))
     rec.update(stop_reason=stop, attempts=attempts, cost_total=cost_total())
@@ -309,6 +387,22 @@ def harvest(ch, store, now: dt.datetime, deps: Deps, log: list[str]):
                     store.add_curve(r["id"], now.isoformat(timespec="seconds"), curve)
             except Exception as e:
                 log.append(f'{ch["slug"]}: retention curve skipped ({type(e).__name__})')
+
+
+def reject_legacy(root: Path, slug: str, brief_ids: list[str]) -> list[str]:
+    """Videos produced before the quality gates existed: status rejected_legacy, out of the upload queue and out of the queue count."""
+    ch = next((c for c in channels.load_all(Path(root)) if c["slug"] == slug), None)
+    if not ch:
+        return [f"unknown channel {slug}"]
+    store = db.Store(channels.workspace(Path(root), ch))
+    try:
+        out = []
+        for b in brief_ids:
+            ok = store.reject_legacy(b)
+            out.append(f"{slug}: {b} -> rejected_legacy" if ok else f"{slug}: {b} unchanged (missing, published or already rejected_legacy)")
+        return out
+    finally:
+        store.close()
 
 
 def remake(root: Path, slug: str, brief_id: str, deps: Deps | None = None) -> list[str]:
