@@ -83,6 +83,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_buninst = budget_sub.add_parser("uninstall", help="remove only what agent-anchor budget added")
     p_buninst.add_argument("--global", dest="global_scope", action="store_true", help="remove from ~/.claude/settings.json")
     budget_sub.add_parser("status", help="latest quota/context numbers and this project's latest session report")
+    p_bstats = budget_sub.add_parser("stats", help="estimated tokens saved by the guards")
+    p_bstats.add_argument("--days", type=int, default=7)
     p_brep = budget_sub.add_parser("report", help="token report for this project's recent Claude Code sessions")
     p_brep.add_argument("--sessions", type=int, default=5)
 
@@ -167,6 +169,8 @@ def main(argv: list[str] | None = None) -> int:
             cmd = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
             summary = core.run_command(root, cmd)
             _print_run(summary)
+            if summary.get("hidden"):
+                budget.record_saving(root, "trim", summary["hidden_chars"] // 4)
             return summary["exit_code"]
         elif args.command == "wrap":
             cmd = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
@@ -202,6 +206,8 @@ def main(argv: list[str] | None = None) -> int:
                 print("removed" if budget.uninstall(root, global_scope=args.global_scope) else "agent-anchor budget not found")
             elif args.budget_command == "status":
                 print("\n".join(budget.status_lines(root)))
+            elif args.budget_command == "stats":
+                print("\n".join(budget.format_savings(budget.savings_summary(root, args.days))))
             elif args.budget_command == "report":
                 files = budget.project_transcripts(root)[: args.sessions]
                 if not files:

@@ -313,5 +313,47 @@ class PortableTests(BudgetTestCase):
         self.assertIn("ctx 12%", r.stdout)
 
 
+class SavingsTests(BudgetTestCase):
+    def total(self):
+        return budget.savings_summary(self.root)
+
+    def test_read_dedupe_counts_and_override_reverses(self):
+        self.read()
+        self.assertEqual(self.total()["total"], 0)
+        self.read()  # denied
+        self.assertGreater(self.total()["by_kind"]["read"], 0)
+        self.read()  # insisted: reversed
+        self.assertEqual(self.total()["total"], 0)
+
+    def test_big_file_counts_once_and_reverses(self):
+        big = self.root / "big.txt"
+        big.write_text("line\n" * 40000, encoding="utf-8")
+        self.read(path=big)
+        self.assertGreater(self.total()["by_kind"]["bigfile"], 0)
+        self.read(path=big)
+        self.assertEqual(self.total()["total"], 0)
+        self.read(path=big)  # already overridden once: big-file guard never counts again
+        self.assertEqual(self.total()["by_kind"].get("bigfile", 0), 0)
+
+    def test_run_trim_is_counted(self):
+        from agent_anchor import cli
+        import sys
+        code = "print('\\n'.join('x'*80 for _ in range(500)))"
+        with redirect_stdout(StringIO()):
+            cli.main(["--root", str(self.root), "run", "--", sys.executable, "-c", code])
+        saved = self.total()["by_kind"]["trim"]
+        self.assertGreater(saved, 5000)  # ~455 hidden lines * 81 chars / 4
+
+    def test_window_and_stats_output(self):
+        budget.record_saving(self.root, "read", 1000)
+        path = budget.savings_file(self.root)
+        with path.open("a") as fh:
+            fh.write(json.dumps({"ts": 1, "kind": "read", "tokens": 99999}) + "\n")  # ancient
+        self.assertEqual(self.total()["total"], 1000)
+        text = "\n".join(budget.format_savings(self.total()))
+        self.assertIn("repeated reads blocked", text)
+        self.assertIn("estimates", text)
+
+
 if __name__ == "__main__":
     unittest.main()

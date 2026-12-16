@@ -164,6 +164,54 @@ def session_report(transcript: Path) -> dict:
     return {**totals, "peak_context": peak_ctx, "repeated_reads": repeated, "total_reads": sum(reads.values())}
 
 
+# --------------------------------------------------------------------------- savings ledger
+
+def savings_file(root: Path) -> Path:
+    return core.anchor_dir(core.find_root(root)) / "budget" / "savings.jsonl"
+
+
+def record_saving(root: Path, kind: str, tokens: int) -> None:
+    """Append an ESTIMATED token saving (negative when a block was overridden). Never raises."""
+    if not tokens:
+        return
+    try:
+        path = savings_file(root)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"ts": round(time.time()), "kind": kind, "tokens": int(tokens)}) + "\n")
+    except OSError:
+        pass
+
+
+def savings_summary(root: Path, days: int = 7) -> dict:
+    since = time.time() - days * 86400
+    by_kind: dict[str, int] = {}
+    try:
+        lines = savings_file(root).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if row.get("ts", 0) >= since:
+            by_kind[row["kind"]] = by_kind.get(row["kind"], 0) + int(row.get("tokens", 0))
+    return {"days": days, "total": sum(by_kind.values()), "by_kind": by_kind}
+
+
+def format_savings(summary: dict) -> list[str]:
+    names = {"read": "repeated reads blocked", "bigfile": "big-file reads avoided", "trim": "command output trimmed"}
+    out = [f"estimated tokens saved, last {summary['days']} days: {_fmt_tokens(summary['total'])}"]
+    out += [f"  {names.get(k, k)}: {_fmt_tokens(v)}" for k, v in sorted(summary["by_kind"].items())]
+    out.append("  (estimates: ~4 characters per token; each saved token would also have been re-sent on every later turn)")
+    return out
+
+
+def _est_read_tokens(size: int, limit: int) -> int:
+    return max(1, min(size // 4, limit * 12))
+
+
 # --------------------------------------------------------------------------- read guard
 
 def _state_dir(root: Path) -> Path:
@@ -213,9 +261,15 @@ def read_guard(raw: str) -> int:
     entry = state.get(key) if key != "__big_warned__" else None
     if stat.st_size > BIG_FILE_BYTES and not tool_input.get("limit") and not tool_input.get("offset"):
         warned = state.setdefault("__big_warned__", {})
-        if not warned.get(key):
-            warned[key] = True
+        est = _est_read_tokens(stat.st_size, DEFAULT_READ_LINES)
+        if warned.get(key) == "pending":
+            warned[key] = "done"  # agent insisted: the saving did not happen
             _write_json(state_path, state)
+            record_saving(root, "bigfile", -est)
+        elif not warned.get(key):
+            warned[key] = "pending"
+            _write_json(state_path, state)
+            record_saving(root, "bigfile", est)
             reason = (
                 f"anchor: {Path(file_path).name} is large ({stat.st_size // 1024} KB) and a full read would fill your context. "
                 "Use Grep to find the part you need, or Read with offset and limit. "
@@ -235,8 +289,10 @@ def read_guard(raw: str) -> int:
             # The agent asked again right after a block: it really needs the content. Let it through.
             entry["denied_last"] = False
             _write_json(state_path, state)
+            record_saving(root, "read", -_est_read_tokens(stat.st_size, limit))
             return 0
         entry["denied_last"] = True
+        record_saving(root, "read", _est_read_tokens(stat.st_size, limit))
         entry["saved_reads"] = entry.get("saved_reads", 0) + 1
         _write_json(state_path, state)
         reason = (
@@ -621,6 +677,8 @@ def status_lines(root: Path) -> list[str]:
             out.append(f"  ! {note}")
     else:
         out.append("no statusline snapshot yet (run `anchor budget install`, then use Claude Code once)")
+    out.append("")
+    out += format_savings(savings_summary(root))
     transcripts = project_transcripts(root)
     if transcripts:
         out.append("")

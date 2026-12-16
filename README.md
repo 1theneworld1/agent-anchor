@@ -91,3 +91,5 @@ anchor budget install --portable    # one repo: commit .claude/settings.json, no
 - **Claude Code on the web / phone:** commit the `--portable` settings to the repo and add `pip install git+https://github.com/<you>/agent-anchor` to the environment's setup script. If `anchor` is missing, the hooks fail harmlessly (non-blocking) and nothing breaks.
 - **Claude chat on the phone:** no hooks. Start a new chat per topic, avoid pasting big files/logs, pick a smaller model for simple questions.
 - The quota numbers (`5h`, `7d`) come from the statusline, which only exists in the terminal app; cloud sessions still get the read, bash and big-file guards.
+
+- **Savings counter:** `anchor budget stats [--days N]` shows estimated tokens saved by each guard (repeated reads blocked, big-file reads avoided, command output trimmed). Overridden blocks are subtracted. Estimates use ~4 characters per token.

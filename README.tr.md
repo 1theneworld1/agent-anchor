@@ -109,3 +109,5 @@ anchor budget install --portable    # tek repo: .claude/settings.json'u commit e
 - **PC:** bir kez `--global`.
 - **Web/telefon Claude Code:** `--portable` ayarini repoya commit et, ortamin kurulum betigine `pip install git+...` satirini ekle. `anchor` yoksa hook'lar zararsizca basarisiz olur.
 - Kota sayilari (`5h`, `7d`) statusline'dan gelir; o sadece terminal uygulamasinda var. Bulut oturumlarinda read/bash/buyuk dosya korumalari yine calisir.
+
+- **Tasarruf sayaci:** `anchor budget stats [--days N]` her korumanin tahmini token tasarrufunu gosterir (engellenen tekrar okuma, kacinilan buyuk dosya, kirpilan cikti). Ajan engeli asarsa dusulur. Tahminler ~4 karakter = 1 token esasina dayanir.

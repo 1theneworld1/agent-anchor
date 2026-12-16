@@ -269,6 +269,7 @@ def run_command(root: Path, argv: list[str], head: int = 15, tail: int = 30) -> 
         "log": str(log_path),
         "head": shown_head,
         "hidden": hidden,
+        "hidden_chars": sum(len(line) + 1 for line in lines[head:len(lines) - tail]) if truncated else 0,
         "tail": shown_tail,
         "error_lines": errors,
         "time": time.time(),
