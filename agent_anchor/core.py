@@ -202,6 +202,57 @@ def status(root: Path, use_cache: bool = True) -> dict:
     }
 
 
+def diff_files(old: dict[str, str], new: dict[str, str]) -> dict[str, dict]:
+    """Compare two {path: sha} maps. Returns {path: {"before": sha|None, "after": sha|None}} for every difference."""
+    changes: dict[str, dict] = {}
+    for rel in sorted(set(old) | set(new)):
+        before, after = old.get(rel), new.get(rel)
+        if before != after:
+            changes[rel] = {"before": before, "after": after}
+    return changes
+
+
+def revert_changes(root: Path, changes: dict[str, dict], only: list[str] | None = None) -> dict:
+    """Undo recorded changes without touching anything else.
+
+    A file is reverted only while it still has the recorded "after" content. If somebody edited it since,
+    it is left alone and reported as a conflict, so a rollback can never overwrite newer human work.
+    """
+    base = ensure_layout(root)
+    wanted = sorted(changes if only is None else (rel for rel in only if rel in changes))
+    for rel in wanted:
+        _safe_target(root, rel)
+        before = changes[rel]["before"]
+        if before is not None and not (base / "blobs" / before).exists():
+            raise AnchorError(f"missing blob for {rel} (snapshot pruned?), rollback cancelled")
+    reverted, conflicts = [], []
+    for rel in wanted:
+        target = _safe_target(root, rel)
+        before, after = changes[rel]["before"], changes[rel]["after"]
+        current = sha256_file(target) if target.is_file() else None
+        if current == before:
+            continue  # already in the "before" state
+        if current != after:
+            conflicts.append(rel)
+            continue
+        if before is None:
+            target.unlink()
+            parent = target.parent
+            while parent != root.resolve() and parent != root:
+                try:
+                    if any(parent.iterdir()):
+                        break
+                    parent.rmdir()
+                    parent = parent.parent
+                except OSError:
+                    break
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(base / "blobs" / before, target)
+        reverted.append(rel)
+    return {"reverted": reverted, "conflicts": conflicts}
+
+
 def load_state(root: Path) -> dict:
     path = anchor_dir(root) / "state.json"
     if not path.is_file():
@@ -302,12 +353,12 @@ def brief(root: Path) -> str:
     return "\n".join(out)
 
 
-def prune_snapshots(root: Path, keep: int) -> dict:
+def prune_snapshots(root: Path, keep: int, protect: set[str] | frozenset[str] = frozenset()) -> dict:
     if keep < 1:
         raise AnchorError("--keep must be at least 1")
     base = ensure_layout(root)
     snaps = list_snapshots(root)
-    doomed = snaps[:-keep] if len(snaps) > keep else []
+    doomed = [rec for rec in (snaps[:-keep] if len(snaps) > keep else []) if rec["id"] not in protect]
     for rec in doomed:
         (base / "snapshots" / f"{rec['id']}.json").unlink()
     referenced = {sha for rec in list_snapshots(root) for sha in rec["files"].values()}

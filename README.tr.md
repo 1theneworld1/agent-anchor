@@ -111,3 +111,31 @@ anchor budget install --portable    # tek repo: .claude/settings.json'u commit e
 - Kota sayilari (`5h`, `7d`) statusline'dan gelir; o sadece terminal uygulamasinda var. Bulut oturumlarinda read/bash/buyuk dosya korumalari yine calisir.
 
 - **Tasarruf sayaci:** `anchor budget stats [--days N]` her korumanin tahmini token tasarrufunu gosterir (engellenen tekrar okuma, kacinilan buyuk dosya, kirpilan cikti). Ajan engeli asarsa dusulur. Tahminler ~4 karakter = 1 token esasina dayanir.
+
+## Gece vardiyasi (`anchor shift`)
+
+Yerelde calisan, hesap verebilir bir arka plan ajani. Gorev kuyruga alirsin, sen yokken gozetimsiz bir ajan calisir, donunce deterministik bir ozet okursun. Claude Duet gibi proaktif ajanlardan esinlenildi; ama her sey kendi makinende kalir, plan limitlerine saygi duyar ve geri alinabilir. anchor kendisi LLM cagirmaz: ajan sadece bir komuttur (varsayilan: headless Claude Code).
+
+```bash
+anchor shift add "calc.py icin birim testleri ekle" --scope "src/**" --scope "tests/**" --daily 03:30
+anchor shift add "TODO'lari issues.md'ye ayikla" --scope issues.md --every 6h --max-minutes 20
+anchor shift list
+anchor shift run                 # zamani gelenleri bir kez calistirir (cron / Gorev Zamanlayici'ya koy) ya da:
+anchor shift run --watch         # 60 sn'de bir kontrol eder
+anchor shift brief               # sabah ozeti: kota, onay bekleyen kosular, hatalar, siradaki isler
+anchor shift show 3              # tek kosu: degisen dosyalar, log, engellenen degisiklikler
+anchor shift approve 3           # degisiklikleri koru
+anchor shift reject 3            # 3 numarali kosunun yaptigini birebir geri al
+```
+
+- **Kota farkindaligi:** her isten once `anchor budget`'in kaydettigi sayilara bakar; 5 saatlik pencere %60'i ya da haftalik pencere %80'i gecmisse isi erteler (`ANCHOR_SHIFT_5H_MAX`, `ANCHOR_SHIFT_7D_MAX` ya da `--ignore-quota`). Kullanim penceresi sifirlanana kadar sadece artar; bu yuzden eski bir okuma bile sifirlanma zamani gelecekteyse gecerlidir. Bilinmeyen sayi asla engellemez.
+- **Kapsamli:** `--scope` ajanin degistirebilecegi tek yollari, `--deny` dokunamayacagi yollari belirler. `.env*`, `*.pem`, `*.key` ve ssh anahtarlari her zaman yasaktir. Kapsam disi her degisiklik otomatik geri alinir ve ozette "engellendi" diye gorunur. Sabitlenmis `anchor rule` kurallari ve kapsam ajanin istemine eklenir.
+- **Onay bekler:** basarili degisiklikler calisma klasorunde kalir ve "onay bekliyor" diye isaretlenir. Tekrarlayan is, onceki kosusu onaylanmadan ya da reddedilmeden yeniden baslamaz.
+- **Guvenli geri alma:** her kosunun oncesi ve sonrasi snapshot'i vardir. Basarisiz ya da zaman asimina ugrayan kosu otomatik geri alinir ama yarim isi "sonra" snapshot'inda saklanir (`anchor restore <id>`). `reject` yalnizca hala kosunun icerigini tasiyan dosyalari geri alir; sonradan senin yaptigin duzenlemelerin ustune asla yazmaz (onlar "conflict" diye raporlanir).
+- **Sinirli:** `--max-minutes` (varsayilan 30) ajani ve alt islemlerini oldurur. Ayni anda tek kosucu (kilit dosyasi); coken kosucunun "running" biraktigi kosu "interrupted" olarak isaretlenir.
+- **Oturum ipucu:** onay bekleyen kosu varsa yeni Claude Code oturumu tek satirlik hatirlatma alir (`anchor budget install` gerekir).
+- **Ajan komutu:** `--agent "aracim --task {prompt}"` ya da `ANCHOR_SHIFT_AGENT`; `{prompt}` gorevle degisir (komut kabuk olmadan bolunur, gorev metni komut enjekte edemez). Varsayilan: `claude -p --permission-mode acceptEdits {prompt}`; Claude Code'un dosya duzenlemesine izin verir, gozetimsiz keyfi kabuk komutuna vermez.
+
+Notlar: `anchor prune` hala onay bekleyen kosularin snapshot'larini her zaman korur. `.anchor/shift/shift.json` ajan komutunu saklar; `.anchor/` yerel durumdur, guvenilmeyen bir kaynaktan gelen `.anchor/` klasorunu asla commit'leme / calistirma.
+
+Sinirlar: kapsam snapshot'larla aynidir (`.git` gecmisi, `node_modules`, `build`, `dist`, 10 MB ustu dosyalar ve symlink'ler yok); commit, push ya da proje disindaki seyler geri alinmaz. Yalnizca dosya degisiklikleri geri alinabilir, gonderilmis mesaj ya da cagrilmis API degil; varsayilan ajan komutunun kabuk erisimi vermemesinin sebebi budur. Linux'ta sahte ajanla (birim ve CLI testleri) test edildi; gercek `claude -p` kosusu ve Windows'ta surec agaci sonlandirma (`taskkill`) henuz test edilmedi.

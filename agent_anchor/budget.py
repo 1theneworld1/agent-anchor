@@ -630,6 +630,11 @@ def session_start(raw: str) -> int:
         pointer = handoff_pointer(root)
         if pointer:
             chunks.append(pointer)
+    from . import shift  # local import: shift imports this module
+
+    note = shift.pending_note(root)
+    if note:
+        chunks.append(note)
     if chunks:
         print(_hook_json("SessionStart", additionalContext="\n\n".join(chunks)))
     return 0

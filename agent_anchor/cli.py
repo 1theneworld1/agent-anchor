@@ -8,6 +8,7 @@ from . import __version__, core
 from . import budget
 from . import claude
 from . import codex
+from . import shift
 from .core import AnchorError
 
 
@@ -24,6 +25,21 @@ def _print_run(summary: dict) -> None:
             print("Error-like lines:")
             for line in summary["error_lines"]:
                 print(f"  {line}")
+
+
+def _print_shift_results(results: list[dict]) -> None:
+    if not results:
+        print("nothing due")
+    for res in results:
+        if res["action"] == "skipped":
+            print(f"job #{res['job']}: deferred - {res['reason']}")
+        elif res["action"] == "would-run":
+            print(f"job #{res['job']}: would run now")
+        else:
+            print("  " + shift._run_line(res["run"]))
+            if res["run"]["review"] == "pending":
+                rid = res["run"]["id"]
+                print(f"      keep: anchor shift approve {rid}   undo: anchor shift reject {rid}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -88,6 +104,37 @@ def build_parser() -> argparse.ArgumentParser:
     p_brep = budget_sub.add_parser("report", help="token report for this project's recent Claude Code sessions")
     p_brep.add_argument("--sessions", type=int, default=5)
 
+    p_shift = sub.add_parser("shift", help="night shift: queue tasks for an unattended agent, quota-aware, rollbackable, with a morning brief")
+    shift_sub = p_shift.add_subparsers(dest="shift_command", required=True)
+    p_sadd = shift_sub.add_parser("add", help="queue a task")
+    p_sadd.add_argument("task")
+    p_sadd.add_argument("--scope", action="append", default=[], metavar="GLOB", help="the agent may only change files matching this (repeatable); other changes are reverted automatically")
+    p_sadd.add_argument("--deny", action="append", default=[], metavar="GLOB", help="files the agent must never change (repeatable); .env, *.pem, *.key and ssh keys are always denied")
+    p_sadd.add_argument("--agent", default=None, help="agent command; {prompt} is replaced by the task (default: $ANCHOR_SHIFT_AGENT or `claude -p --permission-mode acceptEdits {prompt}`)")
+    when = p_sadd.add_mutually_exclusive_group()
+    when.add_argument("--at", metavar="HH:MM", help="run once at the next HH:MM (local time)")
+    when.add_argument("--daily", metavar="HH:MM", help="run every day at HH:MM (local time)")
+    when.add_argument("--every", metavar="DURATION", help="run now, then every 30m / 6h / 1d")
+    p_sadd.add_argument("--max-minutes", type=float, default=30.0, help="kill the agent after this long (default 30)")
+    p_sadd.add_argument("--keep-on-fail", action="store_true", help="keep partial changes (for review) when the agent fails instead of rolling back")
+    shift_sub.add_parser("list", help="list queued jobs")
+    p_srm = shift_sub.add_parser("rm", help="remove a job")
+    p_srm.add_argument("job_id", type=int)
+    p_srun = shift_sub.add_parser("run", help="run due jobs once (use with cron / Task Scheduler) or keep watching")
+    p_srun.add_argument("--watch", action="store_true", help="keep running; check for due jobs every --interval seconds")
+    p_srun.add_argument("--interval", type=float, default=60.0, help="seconds between checks with --watch (default 60)")
+    p_srun.add_argument("--job", type=int, default=None, help="run this job now, even if it is not due")
+    p_srun.add_argument("--ignore-quota", action="store_true", help="run even if the plan limits are high")
+    p_srun.add_argument("--dry-run", action="store_true", help="show what would run or be deferred")
+    p_sbrief = shift_sub.add_parser("brief", help="what happened while you were away, what needs review")
+    p_sbrief.add_argument("--peek", action="store_true", help="do not move the 'since last brief' marker")
+    p_sshow = shift_sub.add_parser("show", help="details of one run")
+    p_sshow.add_argument("run_id", type=int)
+    p_sapp = shift_sub.add_parser("approve", help="keep the changes of a run")
+    p_sapp.add_argument("run_id", type=int)
+    p_srej = shift_sub.add_parser("reject", help="roll back exactly what a run changed (never overwrites newer edits)")
+    p_srej.add_argument("run_id", type=int)
+
     p_hook = sub.add_parser("hook", help="run a budget hook (used by --portable settings; reads Claude Code JSON on stdin)")
     p_hook.add_argument("name", choices=sorted(budget.COMMANDS))
 
@@ -96,6 +143,48 @@ def build_parser() -> argparse.ArgumentParser:
     codex_sub.add_parser("install", help="add a hook that snapshots before Bash/PowerShell commands")
     codex_sub.add_parser("uninstall", help="remove only the hook added by agent-anchor")
     return parser
+
+
+def _run_shift(root: Path, args: argparse.Namespace) -> int:
+    cmd = args.shift_command
+    if cmd == "add":
+        job = shift.add_job(root, args.task, scope=args.scope, deny=args.deny, agent=args.agent, at=args.at,
+                            daily=args.daily, every=args.every, max_minutes=args.max_minutes, keep_on_fail=args.keep_on_fail)
+        print(f"job #{job['id']} queued")
+        print(shift.describe_job(job))
+    elif cmd == "list":
+        jobs = shift.list_jobs(root)
+        print("\n".join(shift.describe_job(j) for j in jobs) if jobs else "no jobs")
+    elif cmd == "rm":
+        print(f"removed job #{shift.remove_job(root, args.job_id)['id']}")
+    elif cmd == "run":
+        kwargs = {"ignore_quota": args.ignore_quota, "dry_run": args.dry_run, "only": args.job}
+        if args.watch and not args.dry_run:
+            try:
+                for results in shift.watch(root, interval=args.interval, **kwargs):
+                    _print_shift_results([r for r in results])
+                    if any(r.get("run", {}).get("status") == "interrupted" for r in results):
+                        return 130
+            except KeyboardInterrupt:
+                return 130
+            return 0
+        results = shift.run_due(root, **kwargs)
+        _print_shift_results(results)
+        if any(r.get("run", {}).get("status") == "interrupted" for r in results):
+            return 130
+    elif cmd == "brief":
+        print(shift.brief(root, peek=args.peek))
+    elif cmd == "show":
+        print(shift.show_run(root, args.run_id))
+    elif cmd == "approve":
+        run = shift.approve_run(root, args.run_id)
+        print(f"run #{run['id']} approved: changes kept")
+    elif cmd == "reject":
+        res = shift.reject_run(root, args.run_id)
+        print(f"run #{args.run_id} rolled back: {len(res['reverted'])} files restored")
+        for rel in res["conflicts"]:
+            print(f"  [kept, edited since the run] {rel}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -120,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
             for rec in snaps:
                 print(f"{rec['id']}  {len(rec['files']):>5} files  {rec['label']}")
         elif args.command == "prune":
-            res = core.prune_snapshots(root, args.keep)
+            res = core.prune_snapshots(root, args.keep, protect=shift.protected_snapshots(root))
             print(f"kept: {res['kept']}, removed snapshots: {res['removed_snapshots']}, removed blobs: {res['removed_blobs']}")
         elif args.command == "restore":
             if args.dry_run:
@@ -214,6 +303,8 @@ def main(argv: list[str] | None = None) -> int:
                     print("no Claude Code transcripts found for this project")
                 for f in files:
                     print("\n".join(budget.format_report(budget.session_report(f), f.stem[:8])))
+        elif args.command == "shift":
+            return _run_shift(root, args)
         elif args.command == "codex":
             if args.codex_command == "install":
                 added = codex.install(root)
